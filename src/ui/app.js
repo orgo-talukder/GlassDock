@@ -89,7 +89,8 @@ function startClockTicker() {
 
 function renderDesktopOnly() {
   clearElement(desktopSlot);
-  // Remove any previously dragged floating widgets attached to body
+  // Remove any previously portaled menus or dragged floating widgets attached to body
+  document.querySelectorAll('body > .gd-engine-menu').forEach((n) => n.remove());
   document.querySelectorAll('body > .gd-widget--floating').forEach((n) => n.remove());
   desktopSlot.appendChild(
     renderDesktop({

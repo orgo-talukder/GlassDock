@@ -105,13 +105,17 @@ export function renderDesktop({
   const closeDropdown = () => {
     dropdownOpen = false;
     dropdown.style.display = 'none';
+    if (dropdown.parentNode === document.body) {
+      searchWrap.appendChild(dropdown);
+    }
     engineTrigger.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', handleOutside);
     document.removeEventListener('keydown', handleEscape);
+    window.removeEventListener('resize', closeDropdown);
   };
 
   const handleOutside = (e) => {
-    if (!searchWrap.contains(e.target)) {
+    if (!searchWrap.contains(e.target) && !dropdown.contains(e.target)) {
       closeDropdown();
     }
   };
@@ -123,6 +127,35 @@ export function renderDesktop({
     }
   };
 
+  const positionDropdown = () => {
+    const tRect = engineTrigger.getBoundingClientRect();
+    const bottomDockClearance = settings.dock.position === 'bottom' ? 96 : 16;
+    const width = Math.min(360, window.innerWidth - 20);
+    dropdown.style.position = 'fixed';
+    dropdown.style.zIndex = '650';
+    dropdown.style.width = `${width}px`;
+    dropdown.style.visibility = 'hidden';
+    dropdown.style.display = 'flex';
+    document.body.appendChild(dropdown);
+
+    const naturalH = dropdown.scrollHeight || 220;
+    const spaceBelow = Math.max(80, window.innerHeight - tRect.bottom - bottomDockClearance - 12);
+    const spaceAbove = Math.max(80, tRect.top - 16);
+    const openUp = spaceBelow < Math.min(naturalH, 240) && spaceAbove > spaceBelow;
+    const available = openUp ? spaceAbove : spaceBelow;
+    const finalH = Math.min(naturalH, available);
+
+    const left = Math.max(10, Math.min(tRect.left - 4, window.innerWidth - width - 10));
+    const top = openUp
+      ? Math.max(10, tRect.top - finalH - 10)
+      : Math.min(window.innerHeight - bottomDockClearance - finalH, tRect.bottom + 12);
+
+    dropdown.style.left = `${left}px`;
+    dropdown.style.top = `${top}px`;
+    dropdown.style.maxHeight = `${Math.max(110, available)}px`;
+    dropdown.style.visibility = 'visible';
+  };
+
   engineTrigger.addEventListener('click', (e) => {
     e.stopPropagation();
     if (dropdownOpen) {
@@ -130,20 +163,23 @@ export function renderDesktop({
       return;
     }
     dropdownOpen = true;
-    dropdown.style.display = 'flex';
+    positionDropdown();
     engineTrigger.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', handleOutside);
     document.addEventListener('keydown', handleEscape);
+    window.addEventListener('resize', closeDropdown);
   });
 
   const hasCustomEngine = Boolean(
     settings.search.customUrlTemplate && settings.search.customUrlTemplate.trim(),
   );
 
+  const engineGrid = el('div', { className: 'gd-engine-grid' });
+
   for (const p of SEARCH_PROVIDERS) {
     if (p.id === 'custom' && !hasCustomEngine) continue;
     const isActive = p.id === provider.id;
-    dropdown.appendChild(
+    engineGrid.appendChild(
       el(
         'button',
         {
@@ -160,11 +196,12 @@ export function renderDesktop({
         },
         createSearchEngineIcon(p.id, 16),
         el('span', { className: 'gd-engine-option__name' }, p.name),
-        isActive ? el('span', { className: 'gd-engine-option__check' }, icon('check', 14, 2.4)) : null,
+        isActive ? el('span', { className: 'gd-engine-option__check' }, icon('check', 13, 2.5)) : null,
       ),
     );
   }
 
+  dropdown.appendChild(engineGrid);
   dropdown.appendChild(el('div', { className: 'gd-engine-divider', role: 'separator' }));
   dropdown.appendChild(
     el(
