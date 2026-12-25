@@ -377,6 +377,61 @@
   box-shadow: 0 0 0 2px var(--gd-surface-solid);
 }
 
+/* Shortcut editor live favicon preview & inline category creator */
+.gd-sc-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--gd-radius-md);
+  background: var(--gd-surface-hover);
+  border: 1px solid var(--gd-border-subtle);
+}
+
+.gd-sc-preview__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: #ffffff;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.gd-sc-preview__badge {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.gd-sc-preview__text {
+  font-size: var(--gd-text-xs);
+  color: var(--gd-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gd-new-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.gd-new-cat-row .gd-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+}
+
 @media (max-width: 720px) {
   .gd-launcher__grid {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;

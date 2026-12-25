@@ -10,8 +10,8 @@ import {
 } from '../utils/validation.js';
 import { validateExternalUrl } from '../utils/url.js';
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 1;
-export const CURRENT_WORKSPACE_SCHEMA_VERSION = 5;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
+export const CURRENT_WORKSPACE_SCHEMA_VERSION = 8;
 
 export const DEFAULT_ACCENT_COLORS = [
   { id: 'blue', label: 'Ocean Blue', value: '#3b82f6' },
@@ -52,7 +52,9 @@ export const DEFAULT_SETTINGS = {
     wallpaperFit: 'cover',
     overlayDim: 16,
     launcherColumns: 5,
-    showQuickLinks: true,
+    showQuickLinks: false,
+    quickLinksCount: 8,
+    showQuickLinkLabels: true,
     showWidgets: true,
   },
   search: {
@@ -69,7 +71,7 @@ const DOCK_SIZES = ['small', 'medium', 'large'];
 const WALLPAPER_FITS = ['cover', 'contain', 'fill'];
 const TIME_FORMATS = ['12h', '24h'];
 const DATE_FORMATS = ['full', 'medium', 'short'];
-const WIDGET_TYPES = ['clock', 'notes'];
+const WIDGET_TYPES = ['clock', 'notes', 'calendar', 'pomodoro', 'focus', 'worldclock', 'quote'];
 const WIDGET_SIZES = ['small', 'medium', 'large'];
 
 export function createSampleShortcuts() {
@@ -81,7 +83,7 @@ export function createSampleShortcuts() {
     { title: 'YouTube Music', url: 'https://music.youtube.com/', iconColor: '#ff0033', isPinnedToDock: false },
     { title: 'Gmail', url: 'https://mail.google.com/', iconColor: '#ea4335', isPinnedToDock: true },
     { title: 'Gemini', url: 'https://gemini.google.com/', iconColor: '#4f46e5', isPinnedToDock: false },
-    { title: 'Google Drive', url: 'https://drive.google.com/', iconColor: '#1a73e8', isPinnedToDock: false },
+    { title: 'Google Drive', url: 'https://drive.google.com/', iconColor: '#1a73e8', isPinnedToDock: true },
     { title: 'Google Maps', url: 'https://maps.google.com/', iconColor: '#34a853', isPinnedToDock: false },
     { title: 'Google Photos', url: 'https://photos.google.com/', iconColor: '#4285f4', isPinnedToDock: false },
     { title: 'Calendar', url: 'https://calendar.google.com/', iconColor: '#1a73e8', isPinnedToDock: false },
@@ -155,7 +157,7 @@ export function createSampleShortcuts() {
     { title: 'Grammarly', url: 'https://www.grammarly.com/', iconColor: '#15c39a', isPinnedToDock: false },
     { title: 'QuillBot', url: 'https://quillbot.com/', iconColor: '#16a34a', isPinnedToDock: false },
     { title: 'Otter.ai', url: 'https://otter.ai/', iconColor: '#2563eb', isPinnedToDock: false },
-    { title: 'WhatsApp', url: 'https://web.whatsapp.com/', iconColor: '#25d366', isPinnedToDock: false },
+    { title: 'WhatsApp', url: 'https://web.whatsapp.com/', iconColor: '#25d366', isPinnedToDock: true },
     { title: 'Telegram', url: 'https://web.telegram.org/', iconColor: '#229ed9', isPinnedToDock: false },
     { title: 'Facebook', url: 'https://www.facebook.com/', iconColor: '#1877f2', isPinnedToDock: false },
     { title: 'Instagram', url: 'https://www.instagram.com/', iconColor: '#dd2a7b', isPinnedToDock: false },
@@ -185,8 +187,13 @@ export function createSampleShortcuts() {
 
 export function createDefaultWidgets() {
   return [
-    { id: 'widget-clock', type: 'clock', visible: false, size: 'medium', order: 0 },
-    { id: 'widget-notes', type: 'notes', visible: true, size: 'large', order: 1 },
+    { id: 'widget-notes', type: 'notes', visible: false, size: 'large', order: 0, locked: false, x: null, y: null, settings: {} },
+    { id: 'widget-clock', type: 'clock', visible: false, size: 'medium', order: 1, locked: false, x: null, y: null, settings: {} },
+    { id: 'widget-calendar', type: 'calendar', visible: false, size: 'medium', order: 2, locked: false, x: null, y: null, settings: {} },
+    { id: 'widget-pomodoro', type: 'pomodoro', visible: false, size: 'medium', order: 3, locked: false, x: null, y: null, settings: {} },
+    { id: 'widget-focus', type: 'focus', visible: false, size: 'large', order: 4, locked: false, x: null, y: null, settings: { text: '', done: false } },
+    { id: 'widget-worldclock', type: 'worldclock', visible: false, size: 'medium', order: 5, locked: false, x: null, y: null, settings: {} },
+    { id: 'widget-quote', type: 'quote', visible: false, size: 'large', order: 6, locked: false, x: null, y: null, settings: {} },
   ];
 }
 
@@ -194,6 +201,7 @@ export function createDefaultWorkspace(withSampleShortcuts = true) {
   return {
     schemaVersion: CURRENT_WORKSPACE_SCHEMA_VERSION,
     shortcuts: withSampleShortcuts ? createSampleShortcuts() : [],
+    customCategories: [],
     widgets: createDefaultWidgets(),
     notes: [],
   };
@@ -214,6 +222,12 @@ export function migrateSettings(raw) {
   const accentColor = isValidHexColor(rawAccent)
     ? rawAccent
     : DEFAULT_SETTINGS.appearance.accentColor;
+
+  const storedVersion = asNumber(raw.schemaVersion, 1, 0, 100);
+  const showQuickLinks =
+    storedVersion < 2
+      ? false
+      : asBoolean(desktop.showQuickLinks, DEFAULT_SETTINGS.desktop.showQuickLinks);
 
   return {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
@@ -257,7 +271,14 @@ export function migrateSettings(raw) {
       launcherColumns: Math.round(
         asNumber(desktop.launcherColumns, DEFAULT_SETTINGS.desktop.launcherColumns, 3, 8),
       ),
-      showQuickLinks: asBoolean(desktop.showQuickLinks, DEFAULT_SETTINGS.desktop.showQuickLinks),
+      showQuickLinks,
+      quickLinksCount: Math.round(
+        asNumber(desktop.quickLinksCount, DEFAULT_SETTINGS.desktop.quickLinksCount, 4, 8),
+      ),
+      showQuickLinkLabels: asBoolean(
+        desktop.showQuickLinkLabels,
+        DEFAULT_SETTINGS.desktop.showQuickLinkLabels,
+      ),
       showWidgets: asBoolean(desktop.showWidgets, DEFAULT_SETTINGS.desktop.showWidgets),
     },
     search: {
@@ -283,29 +304,48 @@ export function normalizeShortcut(raw, fallbackOrder = 0) {
 
   const now = Date.now();
   const rawColor = asString(raw.iconColor, '');
-  return {
+  const iconKind =
+    raw.iconKind === 'favicon' ? 'favicon' : raw.iconKind === 'color' ? 'color' : 'initial';
+  const rawCategory = asString(raw.category, '').trim().slice(0, 40);
+  const shortcut = {
     id: asString(raw.id, '') || createId('sc'),
     title,
     url: checked.normalized,
-    iconKind: raw.iconKind === 'color' ? 'color' : 'initial',
+    iconKind,
     iconColor: isValidHexColor(rawColor) ? rawColor : '#3b82f6',
     isPinnedToDock: asBoolean(raw.isPinnedToDock, false),
     order: asNumber(raw.order, fallbackOrder, 0, 10000),
     createdAt: asNumber(raw.createdAt, now, 0),
     updatedAt: asNumber(raw.updatedAt, now, 0),
   };
+  if (rawCategory && rawCategory !== 'all') {
+    shortcut.category = rawCategory;
+  }
+  return shortcut;
 }
 
 export function normalizeWidget(raw, fallbackOrder = 0) {
   if (!isRecord(raw)) return null;
   const id = asString(raw.id, '').trim();
   if (!id) return null;
+  const x =
+    typeof raw.x === 'number' && Number.isFinite(raw.x)
+      ? Math.max(0, Math.min(raw.x, 8000))
+      : null;
+  const y =
+    typeof raw.y === 'number' && Number.isFinite(raw.y)
+      ? Math.max(0, Math.min(raw.y, 5000))
+      : null;
   return {
     id,
     type: asEnum(raw.type, WIDGET_TYPES, 'clock'),
     visible: asBoolean(raw.visible, true),
     size: asEnum(raw.size, WIDGET_SIZES, 'medium'),
     order: asNumber(raw.order, fallbackOrder, 0, 100),
+    locked: asBoolean(raw.locked, false),
+    x,
+    y,
+    settings: isRecord(raw.settings) ? raw.settings : {},
   };
 }
 
@@ -424,10 +464,63 @@ export function migrateWorkspace(raw) {
     }
   }
 
+  // One-time v6 upgrade: set curated daily-driver Dock pins (YouTube, Gmail, ChatGPT, WhatsApp, Drive)
+  if (storedVersion < 6 && shortcuts.length > 0) {
+    const defaultPinHosts = new Set([
+      'youtube.com',
+      'mail.google.com',
+      'chatgpt.com',
+      'web.whatsapp.com',
+      'drive.google.com',
+    ]);
+    for (const s of shortcuts) {
+      try {
+        const host = new URL(s.url).hostname.toLowerCase().replace(/^www\./, '');
+        if (defaultPinHosts.has(host)) {
+          s.isPinnedToDock = true;
+        }
+      } catch {
+        // Ignore invalid URLs
+      }
+    }
+  }
+
+  // One-time v7 upgrade: ensure all 7 offline widgets exist in existing workspaces
+  if (storedVersion < 7) {
+    const existingTypes = new Set(finalWidgets.map((w) => w.type));
+    for (const def of createDefaultWidgets()) {
+      if (!existingTypes.has(def.type)) {
+        finalWidgets.push({ ...def, order: finalWidgets.length });
+        existingTypes.add(def.type);
+      }
+    }
+  }
+
+  // One-time v8 upgrade: keep desktop ultra-clean by hiding default widgets (can be enabled anytime in Settings → Widgets)
+  if (storedVersion < 8) {
+    for (const w of finalWidgets) {
+      w.visible = false;
+    }
+  }
+
+  const customCategories = [];
+  const seenCatIds = new Set(['all', 'ai', 'google', 'social', 'dev', 'productivity', 'media', 'other']);
+  if (Array.isArray(raw.customCategories)) {
+    for (const item of raw.customCategories) {
+      if (!isRecord(item)) continue;
+      const id = asString(item.id, '').trim().slice(0, 40);
+      const label = asString(item.label, '').trim().slice(0, 32);
+      if (!id || !label || seenCatIds.has(id)) continue;
+      seenCatIds.add(id);
+      customCategories.push({ id, label });
+    }
+  }
+
   return {
     schemaVersion: CURRENT_WORKSPACE_SCHEMA_VERSION,
     shortcuts: shortcuts.map((sc, idx) => ({ ...sc, order: idx })),
-    widgets: finalWidgets,
+    customCategories,
+    widgets: finalWidgets.map((w, idx) => ({ ...w, order: idx })),
     notes,
   };
 }

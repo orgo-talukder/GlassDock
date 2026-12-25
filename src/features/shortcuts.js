@@ -87,11 +87,53 @@ function hostMatches(host, list) {
 }
 
 /**
- * Classifies a shortcut into a Launchpad category purely from its URL.
- * Works automatically for built-in apps and newly added custom websites.
+ * Builds the full ordered list of categories (built-ins + user-created custom categories before "Other").
  */
-export function inferShortcutCategory(shortcut) {
+export function getAllShortcutCategories(customCategories = []) {
+  const custom = Array.isArray(customCategories) ? customCategories : [];
+  const base = SHORTCUT_CATEGORIES.filter((c) => c.id !== 'other');
+  const other = SHORTCUT_CATEGORIES.find((c) => c.id === 'other') || { id: 'other', label: 'Other' };
+  const seen = new Set(base.map((c) => c.id));
+  seen.add('other');
+  const mergedCustom = [];
+  for (const cat of custom) {
+    if (!cat || typeof cat.id !== 'string' || typeof cat.label !== 'string') continue;
+    const id = cat.id.trim();
+    const label = cat.label.trim().slice(0, 32);
+    if (!id || !label || seen.has(id)) continue;
+    seen.add(id);
+    mergedCustom.push({ id, label, custom: true });
+  }
+  return [...base, ...mergedCustom, other];
+}
+
+/**
+ * Creates a safe category slug ID from a user-provided label.
+ */
+export function createCategoryId(label) {
+  const slug = String(label || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  if (!slug) return createId('cat');
+  return `cat-${slug}`;
+}
+
+/**
+ * Classifies a shortcut into a Launchpad category.
+ * Explicit user-selected shortcut.category takes priority over URL inference.
+ */
+export function inferShortcutCategory(shortcut, customCategories = []) {
   if (!shortcut || typeof shortcut.url !== 'string') return 'other';
+  if (typeof shortcut.category === 'string' && shortcut.category.trim()) {
+    const chosen = shortcut.category.trim();
+    const validIds = new Set(getAllShortcutCategories(customCategories).map((c) => c.id));
+    if (validIds.has(chosen) && chosen !== 'all') {
+      return chosen;
+    }
+  }
   let host = '';
   try {
     host = new URL(shortcut.url).hostname.toLowerCase().replace(/^www\./, '');
@@ -121,7 +163,10 @@ export function inferShortcutCategory(shortcut) {
 /**
  * Creates a validated shortcut record.
  */
-export function buildShortcut({ title, url, iconColor, isPinnedToDock }, order) {
+export function buildShortcut(
+  { title, url, iconColor, isPinnedToDock, category, iconKind = 'color' },
+  order,
+) {
   const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 60) : '';
   if (!cleanTitle) {
     return { ok: false, error: 'Title is required.' };
@@ -131,20 +176,28 @@ export function buildShortcut({ title, url, iconColor, isPinnedToDock }, order) 
     return { ok: false, error: checked.error || 'Enter a valid http:// or https:// URL.' };
   }
   const now = Date.now();
-  return {
-    ok: true,
-    shortcut: {
-      id: createId('sc'),
-      title: cleanTitle,
-      url: checked.normalized,
-      iconKind: 'color',
-      iconColor: isValidHexColor(iconColor) ? iconColor : '#2563eb',
-      isPinnedToDock: Boolean(isPinnedToDock),
-      order,
-      createdAt: now,
-      updatedAt: now,
-    },
+  const cleanCategory =
+    typeof category === 'string' && category.trim() && category.trim() !== 'all'
+      ? category.trim().slice(0, 40)
+      : undefined;
+  const resolvedKind =
+    iconKind === 'favicon' ? 'favicon' : iconKind === 'initial' ? 'initial' : 'color';
+
+  const shortcut = {
+    id: createId('sc'),
+    title: cleanTitle,
+    url: checked.normalized,
+    iconKind: resolvedKind,
+    iconColor: isValidHexColor(iconColor) ? iconColor : '#2563eb',
+    isPinnedToDock: Boolean(isPinnedToDock),
+    order,
+    createdAt: now,
+    updatedAt: now,
   };
+  if (cleanCategory) {
+    shortcut.category = cleanCategory;
+  }
+  return { ok: true, shortcut };
 }
 
 /**

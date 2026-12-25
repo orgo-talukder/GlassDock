@@ -12,6 +12,7 @@ import {
 import { triggerBackupDownload, validateAndParseBackup } from '../features/backup.js';
 import { openShortcutEditorDialog } from './launcher.js';
 import { createSearchEngineIcon, createShortcutIconElement } from './brand-icons.js';
+import { WIDGET_META } from './widgets.js';
 import { icon } from './icons.js';
 
 const CATEGORIES = [
@@ -470,14 +471,14 @@ export function renderSettingsContent({
           'Glass intensity',
           'Balance translucency and backdrop blur while keeping text crisp.',
           sliderControl('Glass intensity', 0, 100, 2, settings.appearance.glassIntensity, (v) => `${v}%`, (v) =>
-            onUpdateSettings({ appearance: { ...settings.appearance, glassIntensity: v } }),
+            onUpdateSettings({ appearance: { ...settings.appearance, glassIntensity: v } }, { rerenderWindows: false }),
           ),
         ),
         settingRow(
           'Font scale',
           'Scale workspace text size.',
           sliderControl('Font scale', 0.85, 1.2, 0.05, settings.appearance.fontScale, (v) => `${Math.round(v * 100)}%`, (v) =>
-            onUpdateSettings({ appearance: { ...settings.appearance, fontScale: v } }),
+            onUpdateSettings({ appearance: { ...settings.appearance, fontScale: v } }, { rerenderWindows: false }),
           ),
         ),
         settingRow(
@@ -556,6 +557,27 @@ export function renderSettingsContent({
           'Show your top shortcuts below the search bar.',
           toggleControl('Show quick links', settings.desktop.showQuickLinks, (v) =>
             onUpdateSettings({ desktop: { ...settings.desktop, showQuickLinks: v } }),
+          ),
+        ),
+        settingRow(
+          'Quick links count',
+          'Keep shortcuts balanced in a single row.',
+          segmentedControl(
+            [
+              { value: 4, label: '4' },
+              { value: 6, label: '6' },
+              { value: 8, label: '8' },
+            ],
+            settings.desktop.quickLinksCount || 8,
+            (v) =>
+              onUpdateSettings({ desktop: { ...settings.desktop, quickLinksCount: v } }),
+          ),
+        ),
+        settingRow(
+          'Show quick link labels',
+          'Turn off for an ultra-minimal icon-only row.',
+          toggleControl('Show quick link labels', settings.desktop.showQuickLinkLabels !== false, (v) =>
+            onUpdateSettings({ desktop: { ...settings.desktop, showQuickLinkLabels: v } }),
           ),
         ),
       ),
@@ -649,7 +671,7 @@ export function renderSettingsContent({
           'Background dim overlay',
           'Darken bright wallpapers to improve text contrast.',
           sliderControl('Background dim', 0, 70, 2, settings.desktop.overlayDim, (v) => `${v}%`, (v) =>
-            onUpdateSettings({ desktop: { ...settings.desktop, overlayDim: v } }),
+            onUpdateSettings({ desktop: { ...settings.desktop, overlayDim: v } }, { rerenderWindows: false }),
           ),
         ),
       ),
@@ -657,29 +679,47 @@ export function renderSettingsContent({
   }
 
   if (activeCategory === 'widgets') {
-    content.appendChild(header('Widgets', 'Show, hide, and resize built-in desktop widgets.'));
+    content.appendChild(header('Widgets', 'Turn widgets on or off. Drag any unlocked widget to move it; right-click a widget to lock or unlock its position.'));
     const group = el('div', { className: 'gd-settings__group' });
     group.appendChild(
       settingRow(
         'Enable widget area',
-        'Toggle the entire widget section on the desktop.',
+        'Toggle all desktop widgets at once.',
         toggleControl('Enable widgets', settings.desktop.showWidgets, (v) =>
           onUpdateSettings({ desktop: { ...settings.desktop, showWidgets: v } }),
         ),
       ),
     );
     for (const widget of workspace.widgets) {
-      const label = widget.type === 'clock' ? 'Clock & Date Widget' : 'Quick Notes Widget';
+      const meta = WIDGET_META[widget.type] || { label: widget.type, desc: '' };
+      const isLocked = Boolean(widget.locked);
       group.appendChild(
         settingRow(
-          label,
-          `Current size: ${widget.size}`,
+          meta.label,
+          meta.desc,
           el(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: `gd-icon-btn ${isLocked ? 'gd-icon-btn--locked' : ''}`,
+                title: isLocked ? `Unlock ${meta.label}` : `Lock ${meta.label}`,
+                'aria-label': isLocked ? `Unlock ${meta.label}` : `Lock ${meta.label}`,
+                onClick: () =>
+                  onUpdateWorkspace({
+                    ...workspace,
+                    widgets: workspace.widgets.map((w) =>
+                      w.id === widget.id ? { ...w, locked: !isLocked } : w,
+                    ),
+                  }),
+              },
+              icon(isLocked ? 'lock' : 'unlock', 14, 2),
+            ),
             glassDropdown({
-              label: `${label} size`,
-              minWidth: 124,
+              label: `${meta.label} size`,
+              minWidth: 112,
               value: widget.size,
               options: [
                 { value: 'small', label: 'Small' },
@@ -694,7 +734,7 @@ export function renderSettingsContent({
                   ),
                 }),
             }),
-            toggleControl(label, widget.visible, (v) =>
+            toggleControl(meta.label, widget.visible, (v) =>
               onUpdateWorkspace({
                 ...workspace,
                 widgets: workspace.widgets.map((w) =>
@@ -816,7 +856,7 @@ export function renderSettingsContent({
           'Launchpad columns',
           'Number of columns shown per row in Launchpad.',
           sliderControl('Launcher columns', 3, 8, 1, settings.desktop.launcherColumns, (v) => `${v} cols`, (v) =>
-            onUpdateSettings({ desktop: { ...settings.desktop, launcherColumns: v } }),
+            onUpdateSettings({ desktop: { ...settings.desktop, launcherColumns: v } }, { rerenderWindows: false }),
           ),
         ),
         settingRow(
@@ -871,6 +911,17 @@ export function renderSettingsContent({
               className: 'gd-btn gd-btn--primary gd-btn--sm',
               onClick: () =>
                 openShortcutEditorDialog({
+                  customCategories: workspace.customCategories,
+                  onCreateCategory: (cat) => {
+                    const prev = Array.isArray(workspace.customCategories)
+                      ? workspace.customCategories
+                      : [];
+                    if (prev.some((c) => c.id === cat.id)) return;
+                    onUpdateWorkspace({
+                      ...workspace,
+                      customCategories: [...prev, cat],
+                    });
+                  },
                   onSave: (shortcut) => {
                     onUpdateWorkspace({
                       ...workspace,
@@ -909,6 +960,17 @@ export function renderSettingsContent({
                 onClick: () =>
                   openShortcutEditorDialog({
                     existing: sc,
+                    customCategories: workspace.customCategories,
+                    onCreateCategory: (cat) => {
+                      const prev = Array.isArray(workspace.customCategories)
+                        ? workspace.customCategories
+                        : [];
+                      if (prev.some((c) => c.id === cat.id)) return;
+                      onUpdateWorkspace({
+                        ...workspace,
+                        customCategories: [...prev, cat],
+                      });
+                    },
                     onSave: (updated) => {
                       onUpdateWorkspace({
                         ...workspace,

@@ -251,7 +251,9 @@ export function createShortcutIconElement(shortcut, containerClass, _size = 28) 
   wrap.className = containerClass;
 
   const mark = findBrandMark(shortcut.url);
-  if (mark) {
+  const preferTabFavicon = shortcut.iconKind === 'favicon';
+
+  if (mark && !preferTabFavicon) {
     wrap.style.background = mark.bg;
     const img = document.createElement('img');
     img.src = mark.src;
@@ -270,12 +272,32 @@ export function createShortcutIconElement(shortcut, containerClass, _size = 28) 
   wrap.style.background = '#ffffff';
   wrap.style.color = '#1e293b';
 
+  const applyFallback = (img) => {
+    img.remove();
+    if (mark) {
+      wrap.style.background = mark.bg;
+      const fallbackImg = document.createElement('img');
+      fallbackImg.src = mark.src;
+      fallbackImg.alt = '';
+      fallbackImg.className = 'gd-brand-favicon gd-brand-favicon--official';
+      fallbackImg.draggable = false;
+      fallbackImg.addEventListener('error', () => {
+        fallbackImg.remove();
+        wrap.textContent = (shortcut.title || '?').charAt(0).toUpperCase();
+      }, { once: true });
+      wrap.appendChild(fallbackImg);
+      return;
+    }
+    wrap.textContent = (shortcut.title || '?').charAt(0).toUpperCase();
+  };
+
   if (host && webpObjectUrlCache.has(host)) {
     const img = document.createElement('img');
     img.src = webpObjectUrlCache.get(host);
     img.alt = '';
     img.className = 'gd-brand-favicon';
     img.draggable = false;
+    img.addEventListener('error', () => applyFallback(img), { once: true });
     wrap.appendChild(img);
     return wrap;
   }
@@ -306,10 +328,7 @@ export function createShortcutIconElement(shortcut, containerClass, _size = 28) 
           }
         }
       }, { once: true });
-      img.addEventListener('error', () => {
-        img.remove();
-        wrap.textContent = (shortcut.title || '?').charAt(0).toUpperCase();
-      }, { once: true });
+      img.addEventListener('error', () => applyFallback(img), { once: true });
       img.src = faviconUrl;
     };
 
@@ -329,6 +348,17 @@ export function createShortcutIconElement(shortcut, containerClass, _size = 28) 
       loadFromFaviconApi();
     }
 
+    wrap.appendChild(img);
+    return wrap;
+  }
+
+  if (mark) {
+    wrap.style.background = mark.bg;
+    const img = document.createElement('img');
+    img.src = mark.src;
+    img.alt = '';
+    img.className = 'gd-brand-favicon gd-brand-favicon--official';
+    img.draggable = false;
     wrap.appendChild(img);
     return wrap;
   }

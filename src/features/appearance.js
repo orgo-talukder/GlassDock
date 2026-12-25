@@ -28,6 +28,29 @@ export function mapGlassIntensityToTokens(intensity) {
 }
 
 /**
+ * Updates the browser tab favicon to match the browser's light/dark theme.
+ */
+export function updateTabFavicon() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const isLight =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: light)').matches;
+  const href = isLight ? './icons/favicon-light.png' : './icons/favicon-dark.png';
+
+  let dynamicLink = document.getElementById('gd-dynamic-favicon');
+  if (!dynamicLink) {
+    dynamicLink = document.createElement('link');
+    dynamicLink.id = 'gd-dynamic-favicon';
+    dynamicLink.rel = 'icon';
+    dynamicLink.type = 'image/png';
+    document.head.appendChild(dynamicLink);
+  }
+  if (dynamicLink.getAttribute('href') !== href) {
+    dynamicLink.setAttribute('href', href);
+  }
+}
+
+/**
  * Applies appearance settings directly onto documentElement CSS custom properties.
  * @param {{ theme: 'light' | 'dark' | 'system', accentColor: string, glassIntensity: number, fontScale: number, reducedMotion: boolean }} appearance
  */
@@ -41,4 +64,5 @@ export function applyAppearance(appearance) {
   root.style.setProperty('--gd-font-scale', String(appearance.fontScale));
   root.style.setProperty('--gd-glass-alpha', String(alpha));
   root.style.setProperty('--gd-glass-blur', `${blurPx}px`);
+  updateTabFavicon();
 }

@@ -9,7 +9,7 @@ import {
   saveWorkspace,
 } from '../services/storage.js';
 import { createDefaultWorkspace } from '../services/migrations.js';
-import { applyAppearance } from '../features/appearance.js';
+import { applyAppearance, updateTabFavicon } from '../features/appearance.js';
 import { applyWallpaper } from '../features/wallpapers.js';
 import {
   createInitialWindowState,
@@ -17,6 +17,7 @@ import {
   windowReducer,
 } from './window-manager.js';
 import { renderDesktop, renderOnboardingDialog } from './desktop.js';
+import { updateWorldClockInPlace } from './widgets.js';
 import { renderDock } from './dock.js';
 import { renderLauncherContent } from './launcher.js';
 import { renderSettingsContent } from './settings.js';
@@ -76,6 +77,7 @@ function updateClockInPlace() {
   if (widgetTime) widgetTime.textContent = timeText;
   const widgetDate = document.querySelector('.gd-widget__clock-date');
   if (widgetDate) widgetDate.textContent = dateText;
+  updateWorldClockInPlace(now, state.settings.general.timeFormat);
 }
 
 function startClockTicker() {
@@ -87,6 +89,8 @@ function startClockTicker() {
 
 function renderDesktopOnly() {
   clearElement(desktopSlot);
+  // Remove any previously dragged floating widgets attached to body
+  document.querySelectorAll('body > .gd-widget--floating').forEach((n) => n.remove());
   desktopSlot.appendChild(
     renderDesktop({
       settings: state.settings,
@@ -94,6 +98,12 @@ function renderDesktopOnly() {
       now: new Date(),
       onOpenWindow: (id) => dispatchWindow({ type: 'OPEN', id }),
       onNotesChange: (notes) => updateWorkspace({ ...state.workspace, notes }),
+      onUpdateWidget: (widgetId, patch) => {
+        const nextWidgets = state.workspace.widgets.map((w) =>
+          w.id === widgetId ? { ...w, ...patch } : w,
+        );
+        updateWorkspace({ ...state.workspace, widgets: nextWidgets });
+      },
       onSearchProviderChange: async (providerId) => {
         await updateSettings({ search: { ...state.settings.search, providerId } });
         const input = desktopSlot.querySelector('.gd-search__input');
@@ -120,11 +130,22 @@ function renderDockOnly() {
   );
 }
 
-function renderWindowsOnly() {
+function renderWindowsOnly({ resetSettingsContentScroll = false } = {}) {
   const { windows, focusedId } = state.windowState;
   const previouslyVisible = new Set(
     Array.from(windowLayerEl.querySelectorAll('.gd-window')).map((n) => n.dataset.winId),
   );
+
+  // Preserve scroll positions across re-renders so Settings/Launchpad never jump to top
+  const prevSettingsContent = windowLayerEl.querySelector('.gd-settings__content');
+  const prevSettingsSidebar = windowLayerEl.querySelector('.gd-settings__sidebar');
+  const prevLauncherContent = windowLayerEl.querySelector('.gd-launcher__content');
+  const savedScroll = {
+    settingsContent: prevSettingsContent ? prevSettingsContent.scrollTop : 0,
+    settingsSidebar: prevSettingsSidebar ? prevSettingsSidebar.scrollTop : 0,
+    launcherContent: prevLauncherContent ? prevLauncherContent.scrollTop : 0,
+  };
+
   clearElement(windowLayerEl);
 
   const appendWindowFrame = (winState, contentEl) => {
@@ -158,6 +179,16 @@ function renderWindowsOnly() {
         state.launcherCategory = cat;
       },
       onShortcutsChange: (shortcuts) => updateWorkspace({ ...state.workspace, shortcuts }),
+      onCreateCategory: (cat) => {
+        const prev = Array.isArray(state.workspace.customCategories)
+          ? state.workspace.customCategories
+          : [];
+        if (prev.some((c) => c.id === cat.id)) return;
+        updateWorkspace({
+          ...state.workspace,
+          customCategories: [...prev, cat],
+        });
+      },
       onOpenWindow: (id) => dispatchWindow({ type: 'OPEN', id }),
     });
 
@@ -172,7 +203,7 @@ function renderWindowsOnly() {
       searchQuery: state.settingsSearch,
       onCategoryChange: (cat) => {
         state.settingsCategory = cat;
-        renderWindowsOnly();
+        renderWindowsOnly({ resetSettingsContentScroll: true });
       },
       onSearchChange: (q) => {
         state.settingsSearch = q;
@@ -203,6 +234,20 @@ function renderWindowsOnly() {
 
     appendWindowFrame(windows.settings, settingsBody);
   }
+
+  // Restore scroll positions immediately for already-open windows
+  if (previouslyVisible.has('settings')) {
+    const nextSettingsSidebar = windowLayerEl.querySelector('.gd-settings__sidebar');
+    if (nextSettingsSidebar) nextSettingsSidebar.scrollTop = savedScroll.settingsSidebar;
+    if (!resetSettingsContentScroll) {
+      const nextSettingsContent = windowLayerEl.querySelector('.gd-settings__content');
+      if (nextSettingsContent) nextSettingsContent.scrollTop = savedScroll.settingsContent;
+    }
+  }
+  if (previouslyVisible.has('launcher')) {
+    const nextLauncherContent = windowLayerEl.querySelector('.gd-launcher__content');
+    if (nextLauncherContent) nextLauncherContent.scrollTop = savedScroll.launcherContent;
+  }
 }
 
 function renderOnboardingOnly() {
@@ -212,6 +257,9 @@ function renderOnboardingOnly() {
   onboardingSlot.appendChild(
     renderOnboardingDialog({
       settings: state.settings,
+      onPreviewTheme: (theme) => {
+        applyAppearance({ ...state.settings.appearance, theme });
+      },
       onSkip: async () => {
         await updateSettings({ onboardingCompleted: true });
       },
@@ -241,13 +289,91 @@ function renderAll() {
   renderOnboardingOnly();
 }
 
-function dispatchWindow(action) {
+const pendingMinimizeTimers = new Map();
+
+function prefersReducedMotion() {
+  if (state.settings && state.settings.appearance && state.settings.appearance.reducedMotion) {
+    return true;
+  }
+  return (
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function clearPendingMinimize(id) {
+  const timer = pendingMinimizeTimers.get(id);
+  if (timer) {
+    window.clearTimeout(timer);
+    pendingMinimizeTimers.delete(id);
+  }
+  const allTimer = pendingMinimizeTimers.get('__all__');
+  if (allTimer) {
+    window.clearTimeout(allTimer);
+    pendingMinimizeTimers.delete('__all__');
+  }
+}
+
+function commitWindowAction(action) {
   state.windowState = windowReducer(state.windowState, action);
   renderWindowsOnly();
   renderDockOnly();
 }
 
-async function updateSettings(patch) {
+function dispatchWindow(action) {
+  if (action.type === 'OPEN' || action.type === 'RESTORE' || action.type === 'CLOSE') {
+    clearPendingMinimize(action.id);
+    commitWindowAction(action);
+    return;
+  }
+
+  if (action.type === 'MINIMIZE') {
+    const winEl = windowLayerEl.querySelector(`.gd-window[data-win-id="${action.id}"]`);
+    if (!winEl || prefersReducedMotion()) {
+      clearPendingMinimize(action.id);
+      commitWindowAction(action);
+      return;
+    }
+    if (pendingMinimizeTimers.has(action.id)) return;
+    winEl.style.animation = '';
+    winEl.classList.add('gd-window--minimizing');
+    const timer = window.setTimeout(() => {
+      pendingMinimizeTimers.delete(action.id);
+      commitWindowAction(action);
+    }, 220);
+    pendingMinimizeTimers.set(action.id, timer);
+    return;
+  }
+
+  if (action.type === 'MINIMIZE_ALL') {
+    const openEls = Array.from(windowLayerEl.querySelectorAll('.gd-window'));
+    if (openEls.length === 0 || prefersReducedMotion()) {
+      for (const id of Array.from(pendingMinimizeTimers.keys())) {
+        clearPendingMinimize(id);
+      }
+      commitWindowAction(action);
+      return;
+    }
+    if (pendingMinimizeTimers.has('__all__')) return;
+    for (const elNode of openEls) {
+      elNode.style.animation = '';
+      elNode.classList.add('gd-window--minimizing');
+    }
+    const timer = window.setTimeout(() => {
+      pendingMinimizeTimers.delete('__all__');
+      for (const id of Array.from(pendingMinimizeTimers.keys())) {
+        clearPendingMinimize(id);
+      }
+      commitWindowAction(action);
+    }, 220);
+    pendingMinimizeTimers.set('__all__', timer);
+    return;
+  }
+
+  commitWindowAction(action);
+}
+
+async function updateSettings(patch, { rerenderWindows = true } = {}) {
   const next = {
     ...state.settings,
     ...patch,
@@ -261,7 +387,12 @@ async function updateSettings(patch) {
   };
   state.settings = await saveSettings(next);
   applyAllVisuals();
-  renderAll();
+  renderDesktopOnly();
+  renderDockOnly();
+  renderOnboardingOnly();
+  if (rerenderWindows) {
+    renderWindowsOnly();
+  }
 }
 
 async function updateWorkspace(nextWorkspace) {
@@ -305,10 +436,64 @@ async function bootstrap() {
     dispatchWindow({ type: 'MINIMIZE_ALL' });
   });
 
-  // Keep System theme in sync with OS changes
+  // Global keyboard shortcuts: Escape minimizes open window, Cmd/Ctrl+K or typing focuses search
+  document.addEventListener('keydown', (e) => {
+    const hasModal = Boolean(
+      document.querySelector('.gd-dialog-backdrop, .gd-ctx-menu, .gd-provider-menu'),
+    );
+    const hasEngineMenu = Boolean(
+      desktopSlot.querySelector('.gd-engine-menu[style*="flex"]'),
+    );
+
+    if (e.key === 'Escape') {
+      if (hasModal || hasEngineMenu) return;
+      const hasVisibleWindow = Object.values(state.windowState.windows).some(
+        (w) => w.open && !w.minimized,
+      );
+      if (hasVisibleWindow) {
+        dispatchWindow({ type: 'MINIMIZE_ALL' });
+      }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (hasModal) return;
+      e.preventDefault();
+      const hasVisibleWindow = Object.values(state.windowState.windows).some(
+        (w) => w.open && !w.minimized,
+      );
+      if (hasVisibleWindow) return;
+      const searchInput = desktopSlot.querySelector('.gd-search__input');
+      if (searchInput) searchInput.focus();
+      return;
+    }
+
+    // Type-to-search on desktop when nothing else is focused
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.key === ' ') return;
+    if (hasModal) return;
+    const hasVisibleWindow = Object.values(state.windowState.windows).some(
+      (w) => w.open && !w.minimized,
+    );
+    if (hasVisibleWindow) return;
+    const active = document.activeElement;
+    if (
+      active &&
+      (active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.tagName === 'SELECT' ||
+        active.isContentEditable)
+    ) {
+      return;
+    }
+    const searchInput = desktopSlot.querySelector('.gd-search__input');
+    if (searchInput) searchInput.focus();
+  });
+
+  // Keep System theme & tab favicon in sync with browser/OS color scheme changes
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     mq.addEventListener('change', () => {
+      updateTabFavicon();
       if (state.settings && state.settings.appearance.theme === 'system') {
         applyAppearance(state.settings.appearance);
       }

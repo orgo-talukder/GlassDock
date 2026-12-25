@@ -62,6 +62,40 @@ const ICON_PATHS = {
   upload: [['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }], ['path', { d: 'm17 8-5-5-5 5' }], ['path', { d: 'M12 3v12' }]],
   info: [['circle', { cx: 12, cy: 12, r: 10 }], ['path', { d: 'M12 16v-4' }], ['path', { d: 'M12 8h.01' }]],
   clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 7v5l3 2' }]],
+  calendar: [
+    ['rect', { x: 3, y: 4, width: 18, height: 17, rx: 2 }],
+    ['path', { d: 'M16 2v4M8 2v4M3 10h18' }],
+  ],
+  timer: [
+    ['circle', { cx: 12, cy: 13, r: 8 }],
+    ['path', { d: 'M12 9v4l2 2M10 2h4M12 2v3' }],
+  ],
+  target: [
+    ['circle', { cx: 12, cy: 12, r: 9 }],
+    ['circle', { cx: 12, cy: 12, r: 5 }],
+    ['circle', { cx: 12, cy: 12, r: 1.5 }],
+  ],
+  lock: [
+    ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+    ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }],
+  ],
+  unlock: [
+    ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+    ['path', { d: 'M8 11V7a4 4 0 0 1 7.6-1.7' }],
+  ],
+  eyeOff: [
+    ['path', { d: 'M9.9 4.24A9.12 9.12 0 0 1 12 4c5 0 9 4 10 8a10.4 10.4 0 0 1-2.16 3.19' }],
+    ['path', { d: 'M6.61 6.61A13.5 13.5 0 0 0 2 12c1 4 5 8 10 8a9.7 9.7 0 0 0 5.39-1.61' }],
+    ['path', { d: 'm2 2 20 20' }],
+  ],
+  rotateCcw: [
+    ['path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }],
+    ['path', { d: 'M3 3v5h5' }],
+  ],
+  quote: [
+    ['path', { d: 'M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4' }],
+    ['path', { d: 'M15 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4' }],
+  ],
   check: [['path', { d: 'm5 12 5 5L20 7' }]],
   note: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z' }], ['path', { d: 'M14 2v6h6' }], ['path', { d: 'M8 13h8' }], ['path', { d: 'M8 17h5' }]],
   window: [['rect', { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ['path', { d: 'M3 9h18' }]],

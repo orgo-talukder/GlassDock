@@ -20,7 +20,11 @@ export async function loadSettings() {
   if (raw === undefined) {
     return deepClone(DEFAULT_SETTINGS);
   }
-  return migrateSettings(raw);
+  const migrated = migrateSettings(raw);
+  if (!raw || typeof raw !== 'object' || (raw.schemaVersion ?? 1) < migrated.schemaVersion) {
+    await storageLocalSet(SETTINGS_KEY, migrated);
+  }
+  return migrated;
 }
 
 export async function saveSettings(settings) {

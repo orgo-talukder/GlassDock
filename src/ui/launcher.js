@@ -2,10 +2,12 @@ import { clearElement, el, showToast } from '../utils/dom.js';
 import { openValidatedUrl } from '../services/chrome-api.js';
 import {
   buildShortcut,
+  createCategoryId,
+  getAllShortcutCategories,
   inferShortcutCategory,
   reorderShortcuts,
-  SHORTCUT_CATEGORIES,
 } from '../features/shortcuts.js';
+import { validateExternalUrl } from '../utils/url.js';
 import { createShortcutIconElement } from './brand-icons.js';
 import { icon } from './icons.js';
 
@@ -130,8 +132,27 @@ function openShortcutContextMenu({ x, y, shortcut, openInNewTab, onTogglePin, on
 
 /**
  * Opens an accessible modal dialog for adding or editing a website shortcut.
+ * Includes live tab favicon preview, Liquid Glass category dropdown, and inline category creation.
  */
-export function openShortcutEditorDialog({ existing = null, onSave }) {
+export function openShortcutEditorDialog({
+  existing = null,
+  customCategories = [],
+  onCreateCategory = null,
+  onSave,
+}) {
+  let localCustomCategories = Array.isArray(customCategories) ? [...customCategories] : [];
+  let selectedCategory = existing
+    ? inferShortcutCategory(existing, localCustomCategories)
+    : 'other';
+  let dropdownCleanup = null;
+
+  const closeDropdown = () => {
+    if (typeof dropdownCleanup === 'function') {
+      dropdownCleanup();
+      dropdownCleanup = null;
+    }
+  };
+
   const backdrop = el('div', {
     className: 'gd-dialog-backdrop',
     role: 'presentation',
@@ -141,11 +162,18 @@ export function openShortcutEditorDialog({ existing = null, onSave }) {
   });
 
   const close = () => {
+    closeDropdown();
     window.removeEventListener('keydown', onKey);
     backdrop.remove();
   };
   const onKey = (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') {
+      if (dropdownCleanup) {
+        closeDropdown();
+        return;
+      }
+      close();
+    }
   };
   window.addEventListener('keydown', onKey);
 
@@ -164,6 +192,224 @@ export function openShortcutEditorDialog({ existing = null, onSave }) {
     placeholder: 'https://github.com',
     value: existing ? existing.url : '',
     'aria-label': 'Shortcut URL',
+  });
+
+  // Live website tab favicon preview
+  const previewIconSlot = el('div', { className: 'gd-sc-preview__icon' });
+  const previewLabel = el(
+    'span',
+    { className: 'gd-sc-preview__text' },
+    'Enter a URL to preview its tab icon',
+  );
+
+  const updatePreview = () => {
+    clearElement(previewIconSlot);
+    const checked = validateExternalUrl(urlInput.value);
+    if (!checked.valid || !checked.normalized) {
+      previewIconSlot.appendChild(icon('globe', 18, 2));
+      previewLabel.textContent = 'Enter a valid URL to preview its tab icon';
+      return;
+    }
+    const previewShortcut = {
+      title: titleInput.value.trim() || 'W',
+      url: checked.normalized,
+      iconKind: existing ? existing.iconKind : 'favicon',
+    };
+    previewIconSlot.appendChild(createShortcutIconElement(previewShortcut, 'gd-sc-preview__badge', 24));
+    try {
+      const host = new URL(checked.normalized).hostname.replace(/^www\./, '');
+      previewLabel.textContent = `Tab icon from ${host}`;
+    } catch {
+      previewLabel.textContent = 'Website tab icon ready';
+    }
+  };
+
+  urlInput.addEventListener('input', updatePreview);
+  titleInput.addEventListener('input', updatePreview);
+
+  // Category dropdown + inline "+ New Category" creator
+  const getSelectableCategories = () =>
+    getAllShortcutCategories(localCustomCategories).filter((c) => c.id !== 'all');
+
+  const getCategoryLabel = (catId) => {
+    const found = getSelectableCategories().find((c) => c.id === catId);
+    return found ? found.label : 'Other';
+  };
+
+  const catTriggerText = el('span', {}, getCategoryLabel(selectedCategory));
+  const catTrigger = el(
+    'button',
+    {
+      type: 'button',
+      className: 'gd-provider-trigger',
+      style: { width: '100%' },
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      'aria-label': 'Shortcut category',
+    },
+    el('span', { className: 'gd-provider-trigger__left' }, catTriggerText),
+    el('span', { className: 'gd-provider-trigger__chev' }, icon('chevronDown', 14, 2.2)),
+  );
+
+  const newCatRow = el('div', { className: 'gd-new-cat-row', style: { display: 'none' } });
+  const newCatInput = el('input', {
+    type: 'text',
+    className: 'gd-input',
+    placeholder: 'New category name...',
+    maxLength: 32,
+    'aria-label': 'New category name',
+  });
+  const newCatSaveBtn = el(
+    'button',
+    { type: 'button', className: 'gd-btn gd-btn--primary gd-btn--sm' },
+    'Create',
+  );
+  const newCatCancelBtn = el(
+    'button',
+    { type: 'button', className: 'gd-btn gd-btn--secondary gd-btn--sm' },
+    'Cancel',
+  );
+
+  const hideNewCategoryRow = () => {
+    newCatRow.style.display = 'none';
+    newCatInput.value = '';
+  };
+
+  const commitNewCategory = () => {
+    const label = newCatInput.value.trim().slice(0, 32);
+    if (!label) return;
+    const all = getSelectableCategories();
+    const existingMatch = all.find((c) => c.label.toLowerCase() === label.toLowerCase());
+    if (existingMatch) {
+      selectedCategory = existingMatch.id;
+      catTriggerText.textContent = existingMatch.label;
+      hideNewCategoryRow();
+      return;
+    }
+
+    let id = createCategoryId(label);
+    const takenIds = new Set(all.map((c) => c.id));
+    let suffix = 2;
+    while (takenIds.has(id)) {
+      id = `${createCategoryId(label)}-${suffix}`;
+      suffix += 1;
+    }
+
+    const newCat = { id, label };
+    localCustomCategories = [...localCustomCategories, newCat];
+    selectedCategory = id;
+    catTriggerText.textContent = label;
+    if (typeof onCreateCategory === 'function') {
+      onCreateCategory(newCat);
+    }
+    hideNewCategoryRow();
+    showToast(`Created category "${label}"`);
+  };
+
+  newCatSaveBtn.addEventListener('click', commitNewCategory);
+  newCatCancelBtn.addEventListener('click', hideNewCategoryRow);
+  newCatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitNewCategory();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      hideNewCategoryRow();
+    }
+  });
+  newCatRow.appendChild(newCatInput);
+  newCatRow.appendChild(newCatSaveBtn);
+  newCatRow.appendChild(newCatCancelBtn);
+
+  catTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const wasOpen = catTrigger.getAttribute('aria-expanded') === 'true';
+    closeDropdown();
+    if (wasOpen) return;
+
+    const menu = el('div', {
+      className: 'gd-provider-menu gd-glass',
+      role: 'listbox',
+      'aria-label': 'Select category',
+    });
+
+    for (const cat of getSelectableCategories()) {
+      const isSelected = cat.id === selectedCategory;
+      menu.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            role: 'option',
+            className: `gd-engine-option ${isSelected ? 'gd-engine-option--active' : ''}`,
+            'aria-selected': String(isSelected),
+            onClick: () => {
+              selectedCategory = cat.id;
+              catTriggerText.textContent = cat.label;
+              closeDropdown();
+            },
+          },
+          el('span', { className: 'gd-engine-option__name' }, cat.label),
+          isSelected
+            ? el('span', { className: 'gd-engine-option__check' }, icon('check', 14, 2.4))
+            : null,
+        ),
+      );
+    }
+
+    menu.appendChild(el('div', { className: 'gd-engine-divider', role: 'separator' }));
+    menu.appendChild(
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'gd-engine-option gd-engine-option--add',
+          onClick: () => {
+            closeDropdown();
+            newCatRow.style.display = 'flex';
+            newCatInput.focus();
+          },
+        },
+        el('span', { className: 'gd-engine-icon' }, icon('plus', 14, 2.2)),
+        el('span', { className: 'gd-engine-option__name' }, 'Create New Category'),
+      ),
+    );
+
+    menu.style.position = 'fixed';
+    menu.style.zIndex = '1200';
+    menu.style.visibility = 'hidden';
+    document.body.appendChild(menu);
+
+    const tRect = catTrigger.getBoundingClientRect();
+    const mRect = menu.getBoundingClientRect();
+    const width = Math.max(tRect.width, mRect.width, 210);
+    menu.style.width = `${width}px`;
+
+    const left = Math.max(8, Math.min(tRect.left, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - tRect.bottom - 12;
+    const spaceAbove = tRect.top - 12;
+    const menuH = Math.min(mRect.height, 250);
+    const openUp = spaceBelow < menuH && spaceAbove > spaceBelow;
+    const top = openUp
+      ? Math.max(8, tRect.top - menuH - 6)
+      : Math.min(window.innerHeight - menuH - 8, tRect.bottom + 6);
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = 'visible';
+    catTrigger.setAttribute('aria-expanded', 'true');
+
+    const onOutside = (ev) => {
+      if (!menu.contains(ev.target) && !catTrigger.contains(ev.target)) {
+        closeDropdown();
+      }
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+    dropdownCleanup = () => {
+      document.removeEventListener('pointerdown', onOutside, true);
+      catTrigger.setAttribute('aria-expanded', 'false');
+      menu.remove();
+    };
   });
 
   const pinCheckbox = el('input', {
@@ -192,6 +438,8 @@ export function openShortcutEditorDialog({ existing = null, onSave }) {
             title: titleInput.value,
             url: urlInput.value,
             iconColor: '#ffffff',
+            iconKind: existing ? existing.iconKind : 'favicon',
+            category: selectedCategory,
             isPinnedToDock: pinCheckbox.checked,
           },
           existing ? existing.order : 9999,
@@ -216,8 +464,16 @@ export function openShortcutEditorDialog({ existing = null, onSave }) {
       },
     },
     el('h2', { id: 'gd-sc-dialog-title', className: 'gd-dialog__title' }, existing ? 'Edit Shortcut' : 'Add Website Shortcut'),
+    el('div', { className: 'gd-sc-preview' }, previewIconSlot, previewLabel),
     el('div', { className: 'gd-form-field' }, el('label', { className: 'gd-form-label' }, 'Title'), titleInput),
     el('div', { className: 'gd-form-field' }, el('label', { className: 'gd-form-label' }, 'Website URL (http/https only)'), urlInput),
+    el(
+      'div',
+      { className: 'gd-form-field' },
+      el('label', { className: 'gd-form-label' }, 'Category'),
+      catTrigger,
+      newCatRow,
+    ),
     el(
       'label',
       { className: 'gd-form-row', for: 'gd-sc-pin', style: { fontSize: 'var(--gd-text-xs)', cursor: 'pointer' } },
@@ -233,6 +489,7 @@ export function openShortcutEditorDialog({ existing = null, onSave }) {
     ),
   );
 
+  updatePreview();
   backdrop.appendChild(form);
   document.body.appendChild(backdrop);
   titleInput.focus();
@@ -246,6 +503,7 @@ export function renderLauncherContent({
   onFilterChange,
   onCategoryChange,
   onShortcutsChange,
+  onCreateCategory,
   onOpenWindow,
 }) {
   closeActiveContextMenu();
@@ -258,6 +516,7 @@ export function renderLauncherContent({
   });
   const content = el('div', { className: 'gd-launcher__content' });
 
+  const allCategories = getAllShortcutCategories(workspace.customCategories);
   let currentQuery = filterQuery || '';
   let currentCategory = activeCategory || 'all';
   let draggedId = null;
@@ -265,7 +524,7 @@ export function renderLauncherContent({
   // Precompute category counts for pills
   const categoryCounts = { all: workspace.shortcuts.length };
   for (const sc of workspace.shortcuts) {
-    const cat = inferShortcutCategory(sc);
+    const cat = inferShortcutCategory(sc, workspace.customCategories);
     categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
   }
 
@@ -287,6 +546,8 @@ export function renderLauncherContent({
         onEdit: () => {
           openShortcutEditorDialog({
             existing: sc,
+            customCategories: workspace.customCategories,
+            onCreateCategory,
             onSave: (updated) => {
               onShortcutsChange(
                 workspace.shortcuts.map((item) => (item.id === sc.id ? updated : item)),
@@ -363,7 +624,7 @@ export function renderLauncherContent({
 
   const renderCategoryPills = () => {
     clearElement(catsBar);
-    for (const cat of SHORTCUT_CATEGORIES) {
+    for (const cat of allCategories) {
       const count = categoryCounts[cat.id] || 0;
       if (cat.id !== 'all' && count === 0) continue;
       const isActive = cat.id === currentCategory;
@@ -396,7 +657,8 @@ export function renderLauncherContent({
 
     const filteredShortcuts = workspace.shortcuts.filter((sc) => {
       const matchesCat =
-        currentCategory === 'all' || inferShortcutCategory(sc) === currentCategory;
+        currentCategory === 'all' ||
+        inferShortcutCategory(sc, workspace.customCategories) === currentCategory;
       if (!matchesCat) return false;
       return !q || sc.title.toLowerCase().includes(q) || sc.url.toLowerCase().includes(q);
     });
@@ -433,12 +695,12 @@ export function renderLauncherContent({
     if (currentCategory === 'all') {
       const groups = new Map();
       for (const sc of filteredShortcuts) {
-        const catId = inferShortcutCategory(sc);
+        const catId = inferShortcutCategory(sc, workspace.customCategories);
         if (!groups.has(catId)) groups.set(catId, []);
         groups.get(catId).push(sc);
       }
 
-      for (const catDef of SHORTCUT_CATEGORIES) {
+      for (const catDef of allCategories) {
         if (catDef.id === 'all') continue;
         const items = groups.get(catDef.id);
         if (!items || items.length === 0) continue;
@@ -516,6 +778,8 @@ export function renderLauncherContent({
             className: 'gd-btn gd-btn--primary gd-btn--sm gd-launcher__add-btn',
             onClick: () =>
               openShortcutEditorDialog({
+                customCategories: workspace.customCategories,
+                onCreateCategory,
                 onSave: (shortcut) => {
                   const next = [...workspace.shortcuts, { ...shortcut, order: workspace.shortcuts.length }];
                   onShortcutsChange(next);

@@ -17,6 +17,8 @@ import { mapGlassIntensityToTokens, resolveTheme } from '../src/features/appeara
 import { buildSearchUrl, getShortcutSuggestions } from '../src/features/search.js';
 import {
   buildShortcut,
+  createCategoryId,
+  getAllShortcutCategories,
   inferShortcutCategory,
   reorderShortcuts,
 } from '../src/features/shortcuts.js';
@@ -128,7 +130,7 @@ test('migrateSettings normalizes corrupt/missing data with safe defaults', () =>
 
 test('migrateWorkspace drops unsafe shortcut URLs and preserves valid ones', () => {
   const result = migrateWorkspace({
-    schemaVersion: 5,
+    schemaVersion: 8,
     shortcuts: [
       { id: '1', title: 'Bad', url: 'javascript:alert(1)', order: 0 },
       { id: '2', title: 'Good', url: 'https://example.com', order: 5, isPinnedToDock: true },
@@ -155,7 +157,7 @@ test('migrateWorkspace upgrades v1 workspaces by merging missing Google Suite ap
     ],
     notes: [],
   });
-  assert.equal(result.schemaVersion, 5);
+  assert.equal(result.schemaVersion, 8);
   assert.ok(result.shortcuts.length >= 75);
   assert.equal(result.shortcuts[0].title, 'My Site');
   assert.ok(!result.shortcuts.some((s) => s.url.includes('developer.mozilla.org')));
@@ -164,7 +166,15 @@ test('migrateWorkspace upgrades v1 workspaces by merging missing Google Suite ap
   assert.ok(result.shortcuts.some((s) => s.title === 'Perplexity'));
   assert.ok(result.shortcuts.some((s) => s.title === 'Claude'));
   assert.ok(result.shortcuts.some((s) => s.title === 'DeepSeek'));
+  assert.ok(result.shortcuts.some((s) => s.title === 'WhatsApp' && s.isPinnedToDock));
+  assert.ok(result.shortcuts.some((s) => s.title === 'Google Drive' && s.isPinnedToDock));
   assert.ok(result.shortcuts.some((s) => s.title === 'Google Flights' || s.title === 'Flights'));
+  assert.ok(result.widgets.every((w) => w.visible === false));
+  assert.ok(result.widgets.some((w) => w.type === 'calendar'));
+  assert.ok(result.widgets.some((w) => w.type === 'pomodoro'));
+  assert.ok(result.widgets.some((w) => w.type === 'focus'));
+  assert.ok(result.widgets.some((w) => w.type === 'worldclock'));
+  assert.ok(result.widgets.some((w) => w.type === 'quote'));
 });
 
 // --- Appearance ---
@@ -204,6 +214,27 @@ test('inferShortcutCategory groups AI, Google, Social, Dev, and custom sites', (
   assert.equal(inferShortcutCategory({ url: 'https://web.telegram.org/' }), 'social');
   assert.equal(inferShortcutCategory({ url: 'https://github.com/' }), 'dev');
   assert.equal(inferShortcutCategory({ url: 'https://example.com/' }), 'other');
+
+  const customCats = [{ id: createCategoryId('My Work'), label: 'My Work' }];
+  assert.equal(customCats[0].id, 'cat-my-work');
+  const merged = getAllShortcutCategories(customCats);
+  assert.ok(merged.some((c) => c.id === 'cat-my-work' && c.label === 'My Work'));
+  assert.equal(
+    inferShortcutCategory({ url: 'https://example.com/', category: 'cat-my-work' }, customCats),
+    'cat-my-work',
+  );
+  const builtCustom = buildShortcut(
+    {
+      title: 'Work Portal',
+      url: 'https://example.com/',
+      category: 'cat-my-work',
+      iconKind: 'favicon',
+    },
+    0,
+  );
+  assert.equal(builtCustom.ok, true);
+  assert.equal(builtCustom.shortcut.category, 'cat-my-work');
+  assert.equal(builtCustom.shortcut.iconKind, 'favicon');
 });
 
 // --- Backup ---

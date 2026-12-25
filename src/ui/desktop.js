@@ -19,6 +19,7 @@ export function renderDesktop({
   now,
   onOpenWindow,
   onNotesChange,
+  onUpdateWidget,
   onSearchProviderChange,
   onOpenSearchSettings,
 }) {
@@ -69,7 +70,7 @@ export function renderDesktop({
   const searchInput = el('input', {
     type: 'search',
     className: 'gd-search__input',
-    placeholder: `Search with ${provider.name}...`,
+    placeholder: 'Search or type an app...',
     'aria-label': `Search query using ${provider.name}`,
     autocomplete: 'off',
   });
@@ -445,22 +446,24 @@ export function renderDesktop({
         ),
       );
     } else {
+      const count = settings.desktop.quickLinksCount || 8;
+      const showLabels = settings.desktop.showQuickLinkLabels !== false;
       const quickLinks = el('section', {
         className: 'gd-quicklinks',
         'aria-label': 'Quick links',
       });
-      for (const sc of workspace.shortcuts.slice(0, 8)) {
+      for (const sc of workspace.shortcuts.slice(0, count)) {
         quickLinks.appendChild(
           el(
             'button',
             {
               type: 'button',
               className: 'gd-quicklink',
-              title: sc.url,
+              title: sc.title,
               onClick: () => openValidatedUrl(sc.url, settings.search.openInNewTab),
             },
             createShortcutIconElement(sc, 'gd-quicklink__avatar', 28),
-            el('span', { className: 'gd-quicklink__title' }, sc.title),
+            showLabels ? el('span', { className: 'gd-quicklink__title' }, sc.title) : null,
           ),
         );
       }
@@ -468,99 +471,256 @@ export function renderDesktop({
     }
   }
 
-  // Widgets
-  const widgets = renderWidgetsGrid({ settings, workspace, now, onNotesChange });
-  if (widgets) main.appendChild(widgets);
+  // Widgets (in-flow grid + free-positioned floating cards)
+  const { grid: widgetsGrid, floatingCards } = renderWidgetsGrid({
+    settings,
+    workspace,
+    now,
+    onNotesChange,
+    onUpdateWidget,
+  });
+  if (widgetsGrid) main.appendChild(widgetsGrid);
+  for (const card of floatingCards) main.appendChild(card);
 
   return main;
 }
 
-export function renderOnboardingDialog({ settings, onComplete, onSkip }) {
+function createThemeMiniPreview(mode) {
+  const frame = el('div', {
+    className: `gd-onboard-mock gd-onboard-mock--${mode}`,
+    'aria-hidden': 'true',
+  });
+
+  if (mode === 'system') {
+    frame.appendChild(
+      el(
+        'div',
+        { className: 'gd-onboard-split gd-onboard-split--light' },
+        el(
+          'div',
+          { className: 'gd-onboard-win' },
+          el(
+            'div',
+            { className: 'gd-onboard-win__bar' },
+            el('span', { className: 'gd-mini-dot gd-mini-dot--r' }),
+            el('span', { className: 'gd-mini-dot gd-mini-dot--y' }),
+            el('span', { className: 'gd-mini-dot gd-mini-dot--g' }),
+          ),
+          el('div', { className: 'gd-onboard-win__body' }, el('span'), el('span')),
+        ),
+        el('div', { className: 'gd-onboard-dock' }),
+      ),
+    );
+    frame.appendChild(
+      el(
+        'div',
+        { className: 'gd-onboard-split gd-onboard-split--dark' },
+        el(
+          'div',
+          { className: 'gd-onboard-win' },
+          el(
+            'div',
+            { className: 'gd-onboard-win__bar' },
+            el('span', { className: 'gd-mini-dot gd-mini-dot--r' }),
+            el('span', { className: 'gd-mini-dot gd-mini-dot--y' }),
+            el('span', { className: 'gd-mini-dot gd-mini-dot--g' }),
+          ),
+          el('div', { className: 'gd-onboard-win__body' }, el('span'), el('span')),
+        ),
+        el('div', { className: 'gd-onboard-dock' }),
+      ),
+    );
+    return frame;
+  }
+
+  frame.appendChild(
+    el(
+      'div',
+      { className: 'gd-onboard-win' },
+      el(
+        'div',
+        { className: 'gd-onboard-win__bar' },
+        el('span', { className: 'gd-mini-dot gd-mini-dot--r' }),
+        el('span', { className: 'gd-mini-dot gd-mini-dot--y' }),
+        el('span', { className: 'gd-mini-dot gd-mini-dot--g' }),
+      ),
+      el(
+        'div',
+        { className: 'gd-onboard-win__body' },
+        el('span', { className: 'gd-onboard-line gd-onboard-line--lg' }),
+        el('span', { className: 'gd-onboard-line' }),
+      ),
+    ),
+  );
+  frame.appendChild(el('div', { className: 'gd-onboard-dock' }));
+  return frame;
+}
+
+export function renderOnboardingDialog({ settings, onComplete, onSkip, onPreviewTheme }) {
   let selectedTheme = settings.appearance.theme;
   let keepSamples = true;
 
-  const backdrop = el('div', { className: 'gd-dialog-backdrop', role: 'presentation' });
+  const backdrop = el('div', { className: 'gd-dialog-backdrop gd-onboard-backdrop', role: 'presentation' });
   const dialog = el('div', {
-    className: 'gd-dialog gd-glass',
+    className: 'gd-onboard gd-glass',
     role: 'dialog',
     'aria-modal': 'true',
     'aria-labelledby': 'gd-onboard-title',
   });
 
-  dialog.appendChild(
-    el('h2', { id: 'gd-onboard-title', className: 'gd-dialog__title' }, 'Welcome to GlassDesk'),
-  );
+  // Hero header with official app logo
   dialog.appendChild(
     el(
-      'p',
-      { className: 'gd-dialog__desc' },
-      'A calm, local-first workspace for every new tab. All preferences stay on your device—no account, no cloud, and zero unnecessary permissions.',
+      'div',
+      { className: 'gd-onboard__hero' },
+      el(
+        'div',
+        { className: 'gd-onboard__logo-wrap' },
+        el('img', {
+          src: './icons/icon-128.png',
+          alt: 'GlassDesk',
+          className: 'gd-onboard__logo',
+          draggable: false,
+        }),
+      ),
+      el('h2', { id: 'gd-onboard-title', className: 'gd-onboard__title' }, 'Welcome to GlassDesk'),
+      el(
+        'p',
+        { className: 'gd-onboard__subtitle' },
+        'A calm, macOS-inspired workspace for every new tab.',
+      ),
     ),
   );
 
-  const themeChoices = el('div', { className: 'gd-theme-choices' });
-  const updateThemeButtons = () => {
-    for (const btn of themeChoices.querySelectorAll('button')) {
-      btn.classList.toggle('gd-theme-choice--active', btn.dataset.themeChoice === selectedTheme);
+  // macOS Setup Assistant visual theme preview cards
+  const themeModes = [
+    { id: 'system', label: 'Auto' },
+    { id: 'light', label: 'Light' },
+    { id: 'dark', label: 'Dark' },
+  ];
+
+  const themeGrid = el('div', {
+    className: 'gd-onboard-themes',
+    role: 'radiogroup',
+    'aria-label': 'Choose appearance theme',
+  });
+
+  const syncThemeSelection = (nextTheme) => {
+    selectedTheme = nextTheme;
+    const buttons = Array.from(themeGrid.querySelectorAll('.gd-onboard-card'));
+    for (const btn of buttons) {
+      const active = btn.dataset.themeChoice === selectedTheme;
+      btn.classList.toggle('gd-onboard-card--active', active);
+      btn.setAttribute('aria-checked', String(active));
+    }
+    if (typeof onPreviewTheme === 'function') {
+      onPreviewTheme(selectedTheme);
     }
   };
 
-  for (const mode of [
-    { id: 'system', label: 'System' },
-    { id: 'light', label: 'Light' },
-    { id: 'dark', label: 'Dark' },
-  ]) {
-    const btn = el(
+  themeModes.forEach((mode, idx) => {
+    const active = selectedTheme === mode.id;
+    const card = el(
       'button',
       {
         type: 'button',
-        className: `gd-theme-choice ${selectedTheme === mode.id ? 'gd-theme-choice--active' : ''}`,
+        role: 'radio',
+        'aria-checked': String(active),
+        className: `gd-onboard-card ${active ? 'gd-onboard-card--active' : ''}`,
         dataset: { themeChoice: mode.id },
-        onClick: () => {
-          selectedTheme = mode.id;
-          updateThemeButtons();
+        onClick: () => syncThemeSelection(mode.id),
+        onKeyDown: (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const next = themeModes[(idx + 1) % themeModes.length];
+            syncThemeSelection(next.id);
+            const targetBtn = themeGrid.querySelector(`[data-theme-choice="${next.id}"]`);
+            if (targetBtn) targetBtn.focus();
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const prev = themeModes[(idx - 1 + themeModes.length) % themeModes.length];
+            syncThemeSelection(prev.id);
+            const targetBtn = themeGrid.querySelector(`[data-theme-choice="${prev.id}"]`);
+            if (targetBtn) targetBtn.focus();
+          }
         },
       },
-      mode.label,
+      el(
+        'div',
+        { className: 'gd-onboard-card__preview' },
+        createThemeMiniPreview(mode.id),
+        el('span', { className: 'gd-onboard-card__check', 'aria-hidden': 'true' }, icon('check', 11, 3)),
+      ),
+      el('span', { className: 'gd-onboard-card__label' }, mode.label),
     );
-    themeChoices.appendChild(btn);
-  }
-
-  dialog.appendChild(
-    el('div', { className: 'gd-form-field' }, el('span', { className: 'gd-form-label' }, 'Choose your theme'), themeChoices),
-  );
-
-  const sampleToggle = el('input', {
-    type: 'checkbox',
-    id: 'gd-onboard-samples',
-    checked: keepSamples,
-    onChange: (e) => {
-      keepSamples = e.target.checked;
-    },
+    themeGrid.appendChild(card);
   });
 
   dialog.appendChild(
     el(
-      'label',
-      { className: 'gd-form-row', for: 'gd-onboard-samples', style: { fontSize: 'var(--gd-text-xs)', cursor: 'pointer' } },
-      el('span', {}, 'Include sample website shortcuts'),
-      sampleToggle,
+      'div',
+      { className: 'gd-onboard__section' },
+      el('span', { className: 'gd-onboard__section-label' }, 'Appearance'),
+      themeGrid,
     ),
+  );
+
+  // Clean macOS-style switch row for sample shortcuts
+  const switchBtn = el(
+    'button',
+    {
+      type: 'button',
+      role: 'switch',
+      id: 'gd-onboard-samples',
+      'aria-checked': String(keepSamples),
+      'aria-label': 'Include popular apps in Launchpad',
+      className: 'gd-toggle',
+      onClick: () => {
+        keepSamples = !keepSamples;
+        switchBtn.setAttribute('aria-checked', String(keepSamples));
+      },
+    },
+    el('span', { className: 'gd-toggle__thumb' }),
   );
 
   dialog.appendChild(
     el(
       'div',
-      { className: 'gd-dialog__actions' },
-      el('button', { type: 'button', className: 'gd-btn gd-btn--secondary', onClick: onSkip }, 'Skip'),
+      { className: 'gd-onboard__option' },
       el(
-        'button',
-        {
-          type: 'button',
-          className: 'gd-btn gd-btn--primary',
-          onClick: () => onComplete({ theme: selectedTheme, keepSamples }),
-        },
-        'Get Started',
+        'div',
+        { className: 'gd-onboard__option-text' },
+        el('strong', {}, 'Include popular apps'),
+        el('span', {}, 'Pre-load Google Suite, AI tools & daily shortcuts in Launchpad.'),
+      ),
+      switchBtn,
+    ),
+  );
+
+  // Footer with subtle privacy trust line + actions
+  dialog.appendChild(
+    el(
+      'div',
+      { className: 'gd-onboard__footer' },
+      el(
+        'span',
+        { className: 'gd-onboard__privacy' },
+        icon('shield', 13, 2),
+        el('span', {}, '100% local · No account required'),
+      ),
+      el(
+        'div',
+        { className: 'gd-onboard__actions' },
+        el('button', { type: 'button', className: 'gd-btn gd-btn--secondary gd-onboard__btn', onClick: onSkip }, 'Skip'),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'gd-btn gd-btn--primary gd-onboard__btn',
+            onClick: () => onComplete({ theme: selectedTheme, keepSamples }),
+          },
+          'Get Started',
+        ),
       ),
     ),
   );
