@@ -11,7 +11,7 @@ import {
 import { validateExternalUrl } from '../utils/url.js';
 
 export const CURRENT_SETTINGS_SCHEMA_VERSION = 1;
-export const CURRENT_WORKSPACE_SCHEMA_VERSION = 3;
+export const CURRENT_WORKSPACE_SCHEMA_VERSION = 5;
 
 export const DEFAULT_ACCENT_COLORS = [
   { id: 'blue', label: 'Ocean Blue', value: '#3b82f6' },
@@ -48,7 +48,7 @@ export const DEFAULT_SETTINGS = {
     showMinimizedWindows: true,
   },
   desktop: {
-    wallpaperId: 'aurora-dusk',
+    wallpaperId: 'abstract-glass-waves',
     wallpaperFit: 'cover',
     overlayDim: 16,
     launcherColumns: 5,
@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS = {
     providerId: 'google',
     customUrlTemplate: '',
     openInNewTab: true,
+    suggestionsEnabled: true,
   },
 };
 
@@ -117,7 +118,45 @@ export function createSampleShortcuts() {
     { title: 'Google Cloud', url: 'https://console.cloud.google.com/', iconColor: '#4285f4', isPinnedToDock: false },
     // Everyday Popular Apps
     { title: 'ChatGPT', url: 'https://chatgpt.com/', iconColor: '#10a37f', isPinnedToDock: true },
+    // AI Apps & Assistants
+    { title: 'Claude', url: 'https://claude.ai/', iconColor: '#d97757', isPinnedToDock: false },
+    { title: 'DeepSeek', url: 'https://chat.deepseek.com/', iconColor: '#4d6bfe', isPinnedToDock: false },
+    { title: 'Grok', url: 'https://grok.com/', iconColor: '#111827', isPinnedToDock: false },
+    { title: 'Copilot', url: 'https://copilot.microsoft.com/', iconColor: '#0078d4', isPinnedToDock: false },
+    { title: 'Meta AI', url: 'https://www.meta.ai/', iconColor: '#0064e0', isPinnedToDock: false },
+    { title: 'Qwen', url: 'https://chat.qwen.ai/', iconColor: '#6366f1', isPinnedToDock: false },
+    { title: 'Mistral', url: 'https://chat.mistral.ai/', iconColor: '#f97316', isPinnedToDock: false },
+    { title: 'Poe', url: 'https://poe.com/', iconColor: '#5b21b6', isPinnedToDock: false },
+    { title: 'Kimi', url: 'https://kimi.moonshot.cn/', iconColor: '#0f172a', isPinnedToDock: false },
+    { title: 'Character.AI', url: 'https://character.ai/', iconColor: '#111827', isPinnedToDock: false },
+    { title: 'Perplexity', url: 'https://www.perplexity.ai/', iconColor: '#1fb8cd', isPinnedToDock: false },
+    { title: 'You.com', url: 'https://you.com/', iconColor: '#4f46e5', isPinnedToDock: false },
+    { title: 'Phind', url: 'https://www.phind.com/', iconColor: '#1e293b', isPinnedToDock: false },
+    { title: 'Consensus', url: 'https://consensus.app/', iconColor: '#0ea5e9', isPinnedToDock: false },
+    { title: 'Cursor', url: 'https://www.cursor.com/', iconColor: '#0f172a', isPinnedToDock: false },
+    { title: 'v0', url: 'https://v0.dev/', iconColor: '#000000', isPinnedToDock: false },
+    { title: 'Lovable', url: 'https://lovable.dev/', iconColor: '#ec4899', isPinnedToDock: false },
+    { title: 'Bolt.new', url: 'https://bolt.new/', iconColor: '#1d4ed8', isPinnedToDock: false },
+    { title: 'Replit', url: 'https://replit.com/', iconColor: '#f26207', isPinnedToDock: false },
+    { title: 'Hugging Face', url: 'https://huggingface.co/', iconColor: '#ffd21e', isPinnedToDock: false },
+    { title: 'Midjourney', url: 'https://www.midjourney.com/', iconColor: '#111827', isPinnedToDock: false },
+    { title: 'Leonardo AI', url: 'https://leonardo.ai/', iconColor: '#7c3aed', isPinnedToDock: false },
+    { title: 'Ideogram', url: 'https://ideogram.ai/', iconColor: '#0f172a', isPinnedToDock: false },
+    { title: 'Adobe Firefly', url: 'https://firefly.adobe.com/', iconColor: '#ea580c', isPinnedToDock: false },
+    { title: 'Playground', url: 'https://playground.com/', iconColor: '#ec4899', isPinnedToDock: false },
+    { title: 'Sora', url: 'https://sora.com/', iconColor: '#111827', isPinnedToDock: false },
+    { title: 'Runway', url: 'https://runwayml.com/', iconColor: '#000000', isPinnedToDock: false },
+    { title: 'Kling AI', url: 'https://klingai.com/', iconColor: '#10b981', isPinnedToDock: false },
+    { title: 'Pika', url: 'https://pika.art/', iconColor: '#18181b', isPinnedToDock: false },
+    { title: 'ElevenLabs', url: 'https://elevenlabs.io/', iconColor: '#111827', isPinnedToDock: false },
+    { title: 'Suno', url: 'https://suno.com/', iconColor: '#09090b', isPinnedToDock: false },
+    { title: 'Udio', url: 'https://www.udio.com/', iconColor: '#ef4444', isPinnedToDock: false },
+    { title: 'Gamma', url: 'https://gamma.app/', iconColor: '#6366f1', isPinnedToDock: false },
+    { title: 'Grammarly', url: 'https://www.grammarly.com/', iconColor: '#15c39a', isPinnedToDock: false },
+    { title: 'QuillBot', url: 'https://quillbot.com/', iconColor: '#16a34a', isPinnedToDock: false },
+    { title: 'Otter.ai', url: 'https://otter.ai/', iconColor: '#2563eb', isPinnedToDock: false },
     { title: 'WhatsApp', url: 'https://web.whatsapp.com/', iconColor: '#25d366', isPinnedToDock: false },
+    { title: 'Telegram', url: 'https://web.telegram.org/', iconColor: '#229ed9', isPinnedToDock: false },
     { title: 'Facebook', url: 'https://www.facebook.com/', iconColor: '#1877f2', isPinnedToDock: false },
     { title: 'Instagram', url: 'https://www.instagram.com/', iconColor: '#dd2a7b', isPinnedToDock: false },
     { title: 'X', url: 'https://x.com/', iconColor: '#18181b', isPinnedToDock: false },
@@ -228,6 +267,10 @@ export function migrateSettings(raw) {
         DEFAULT_SETTINGS.search.customUrlTemplate,
       ).slice(0, 500),
       openInNewTab: asBoolean(search.openInNewTab, DEFAULT_SETTINGS.search.openInNewTab),
+      suggestionsEnabled: asBoolean(
+        search.suggestionsEnabled,
+        DEFAULT_SETTINGS.search.suggestionsEnabled,
+      ),
     },
   };
 }
@@ -339,6 +382,44 @@ export function migrateWorkspace(raw) {
       const s = shortcuts[i];
       if (s.url.toLowerCase().includes('developer.mozilla.org')) {
         shortcuts.splice(i, 1);
+      }
+    }
+  }
+
+  // One-time v4 upgrade: ensure Telegram is added to existing workspaces
+  if (storedVersion < 4 && shortcuts.length > 0) {
+    const hasTelegram = shortcuts.some((s) => s.url.toLowerCase().includes('telegram.org'));
+    if (!hasTelegram) {
+      const now = Date.now();
+      shortcuts.push({
+        id: createId('sc'),
+        title: 'Telegram',
+        url: 'https://web.telegram.org/',
+        iconKind: 'color',
+        iconColor: '#229ed9',
+        isPinnedToDock: false,
+        order: shortcuts.length,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  // One-time v5 upgrade: merge any missing popular AI apps without duplicating existing ones
+  if (storedVersion < 5 && shortcuts.length > 0) {
+    const normalizeHost = (rawUrl) => {
+      try {
+        return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+      } catch {
+        return rawUrl;
+      }
+    };
+    const existingHosts = new Set(shortcuts.map((s) => normalizeHost(s.url)));
+    for (const sample of createSampleShortcuts()) {
+      const host = normalizeHost(sample.url);
+      if (!existingHosts.has(host)) {
+        shortcuts.push({ ...sample, order: shortcuts.length });
+        existingHosts.add(host);
       }
     }
   }

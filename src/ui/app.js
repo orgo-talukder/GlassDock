@@ -30,6 +30,7 @@ const state = {
   settingsCategory: 'appearance',
   settingsSearch: '',
   launcherFilter: '',
+  launcherCategory: 'all',
   clockTimerId: null,
 };
 
@@ -98,6 +99,10 @@ function renderDesktopOnly() {
         const input = desktopSlot.querySelector('.gd-search__input');
         if (input) input.focus();
       },
+      onOpenSearchSettings: () => {
+        state.settingsCategory = 'search';
+        dispatchWindow({ type: 'OPEN', id: 'settings' });
+      },
     }),
   );
 }
@@ -116,35 +121,47 @@ function renderDockOnly() {
 }
 
 function renderWindowsOnly() {
-  clearElement(windowLayerEl);
   const { windows, focusedId } = state.windowState;
+  const previouslyVisible = new Set(
+    Array.from(windowLayerEl.querySelectorAll('.gd-window')).map((n) => n.dataset.winId),
+  );
+  clearElement(windowLayerEl);
+
+  const appendWindowFrame = (winState, contentEl) => {
+    const frame = renderWindowFrame({
+      windowState: winState,
+      focused: focusedId === winState.id,
+      dockPosition: state.settings.dock.position,
+      contentEl,
+      onDispatch: dispatchWindow,
+    });
+    if (frame) {
+      frame.dataset.winId = winState.id;
+      if (previouslyVisible.has(winState.id)) {
+        frame.style.animation = 'none';
+      }
+      windowLayerEl.appendChild(frame);
+    }
+  };
 
   if (windows.launcher.open && !windows.launcher.minimized) {
     const launcherBody = renderLauncherContent({
       settings: state.settings,
       workspace: state.workspace,
       filterQuery: state.launcherFilter,
+      activeCategory: state.launcherCategory,
       onFilterChange: (q) => {
+        // Grid updates in-place inside launcher.js — no window re-render or flicker!
         state.launcherFilter = q;
-        renderWindowsOnly();
-        const input = windowLayerEl.querySelector('.gd-launcher__search input');
-        if (input) {
-          input.focus();
-          input.setSelectionRange(q.length, q.length);
-        }
+      },
+      onCategoryChange: (cat) => {
+        state.launcherCategory = cat;
       },
       onShortcutsChange: (shortcuts) => updateWorkspace({ ...state.workspace, shortcuts }),
       onOpenWindow: (id) => dispatchWindow({ type: 'OPEN', id }),
     });
 
-    const frame = renderWindowFrame({
-      windowState: windows.launcher,
-      focused: focusedId === 'launcher',
-      dockPosition: state.settings.dock.position,
-      contentEl: launcherBody,
-      onDispatch: dispatchWindow,
-    });
-    if (frame) windowLayerEl.appendChild(frame);
+    appendWindowFrame(windows.launcher, launcherBody);
   }
 
   if (windows.settings.open && !windows.settings.minimized) {
@@ -184,14 +201,7 @@ function renderWindowsOnly() {
       },
     });
 
-    const frame = renderWindowFrame({
-      windowState: windows.settings,
-      focused: focusedId === 'settings',
-      dockPosition: state.settings.dock.position,
-      contentEl: settingsBody,
-      onDispatch: dispatchWindow,
-    });
-    if (frame) windowLayerEl.appendChild(frame);
+    appendWindowFrame(windows.settings, settingsBody);
   }
 }
 
@@ -286,7 +296,8 @@ async function bootstrap() {
       target.closest('.gd-dialog-backdrop') ||
       target.closest('.gd-dialog') ||
       target.closest('.gd-ctx-menu') ||
-      target.closest('.gd-engine-menu')
+      target.closest('.gd-engine-menu') ||
+      target.closest('.gd-provider-menu')
     ) {
       return;
     }

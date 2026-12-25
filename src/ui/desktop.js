@@ -1,6 +1,13 @@
-import { el } from '../utils/dom.js';
+import { clearElement, el } from '../utils/dom.js';
 import { formatDate, formatTime, getGreeting } from '../utils/date-time.js';
-import { buildSearchUrl, getSearchProvider, SEARCH_PROVIDERS } from '../features/search.js';
+import { extractDomainLabel } from '../utils/url.js';
+import {
+  buildSearchUrl,
+  fetchSearchSuggestions,
+  getSearchProvider,
+  getShortcutSuggestions,
+  SEARCH_PROVIDERS,
+} from '../features/search.js';
 import { openValidatedUrl } from '../services/chrome-api.js';
 import { renderWidgetsGrid } from './widgets.js';
 import { createSearchEngineIcon, createShortcutIconElement } from './brand-icons.js';
@@ -13,6 +20,7 @@ export function renderDesktop({
   onOpenWindow,
   onNotesChange,
   onSearchProviderChange,
+  onOpenSearchSettings,
 }) {
   const dockPos = settings.dock.position;
   const main = el('main', {
@@ -127,7 +135,12 @@ export function renderDesktop({
     document.addEventListener('keydown', handleEscape);
   });
 
+  const hasCustomEngine = Boolean(
+    settings.search.customUrlTemplate && settings.search.customUrlTemplate.trim(),
+  );
+
   for (const p of SEARCH_PROVIDERS) {
+    if (p.id === 'custom' && !hasCustomEngine) continue;
     const isActive = p.id === provider.id;
     dropdown.appendChild(
       el(
@@ -151,6 +164,27 @@ export function renderDesktop({
     );
   }
 
+  dropdown.appendChild(el('div', { className: 'gd-engine-divider', role: 'separator' }));
+  dropdown.appendChild(
+    el(
+      'button',
+      {
+        type: 'button',
+        className: 'gd-engine-option gd-engine-option--add',
+        onClick: () => {
+          closeDropdown();
+          if (onOpenSearchSettings) {
+            onOpenSearchSettings();
+          } else {
+            onOpenWindow('settings');
+          }
+        },
+      },
+      el('span', { className: 'gd-engine-icon' }, icon('plus', 15, 2.2)),
+      el('span', { className: 'gd-engine-option__name' }, 'Add Search Engine'),
+    ),
+  );
+
   const searchForm = el(
     'form',
     {
@@ -158,21 +192,11 @@ export function renderDesktop({
       role: 'search',
       onSubmit: (e) => {
         e.preventDefault();
-        const result = buildSearchUrl(
-          searchInput.value,
-          settings.search.providerId,
-          settings.search.customUrlTemplate,
-        );
-        if (!result.ok || !result.url) {
-          searchError.textContent = result.error || 'Enter a search query first.';
-          searchError.style.display = 'block';
+        if (activeSuggestIdx >= 0 && suggestItems[activeSuggestIdx]) {
+          suggestItems[activeSuggestIdx].activate();
           return;
         }
-        searchError.style.display = 'none';
-        const opened = openValidatedUrl(result.url, settings.search.openInNewTab);
-        if (opened) {
-          searchInput.value = '';
-        }
+        submitSearchQuery(searchInput.value);
       },
     },
     engineTrigger,
@@ -188,8 +212,216 @@ export function renderDesktop({
       icon('arrowRight', 16, 2.2),
     ),
   );
+
+  // Live + local shortcut search suggestions dropdown
+  const suggestionsBox = el('div', {
+    className: 'gd-suggestions gd-glass',
+    role: 'listbox',
+    'aria-label': 'Search suggestions',
+    style: { display: 'none' },
+  });
+
+  let suggestItems = [];
+  let activeSuggestIdx = -1;
+  let suggestTimer = null;
+  let suggestAbort = null;
+
+  const submitSearchQuery = (rawQuery) => {
+    const result = buildSearchUrl(
+      rawQuery,
+      settings.search.providerId,
+      settings.search.customUrlTemplate,
+    );
+    if (!result.ok || !result.url) {
+      searchError.textContent = result.error || 'Enter a search query first.';
+      searchError.style.display = 'block';
+      return;
+    }
+    searchError.style.display = 'none';
+    closeSuggestions();
+    const opened = openValidatedUrl(result.url, settings.search.openInNewTab);
+    if (opened) {
+      searchInput.value = '';
+    }
+  };
+
+  const closeSuggestions = () => {
+    suggestItems = [];
+    activeSuggestIdx = -1;
+    suggestionsBox.style.display = 'none';
+    clearElement(suggestionsBox);
+    document.removeEventListener('pointerdown', handleSuggestOutside);
+  };
+
+  const handleSuggestOutside = (e) => {
+    if (!searchWrap.contains(e.target)) {
+      closeSuggestions();
+    }
+  };
+
+  const updateSuggestHighlight = () => {
+    const buttons = suggestionsBox.querySelectorAll('.gd-suggestion-item');
+    buttons.forEach((btn, idx) => {
+      const active = idx === activeSuggestIdx;
+      btn.classList.toggle('gd-suggestion-item--active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+  };
+
+  const renderSuggestions = (query, shortcutMatches, webSuggestions) => {
+    clearElement(suggestionsBox);
+    suggestItems = [];
+    activeSuggestIdx = -1;
+
+    const trimmed = query.trim();
+    if (!trimmed) {
+      closeSuggestions();
+      return;
+    }
+
+    const addItem = (rowEl, activate) => {
+      const idx = suggestItems.length;
+      rowEl.setAttribute('role', 'option');
+      rowEl.setAttribute('aria-selected', 'false');
+      rowEl.addEventListener('pointerenter', () => {
+        activeSuggestIdx = idx;
+        updateSuggestHighlight();
+      });
+      rowEl.addEventListener('click', (e) => {
+        e.preventDefault();
+        activate();
+      });
+      suggestItems.push({ activate });
+      suggestionsBox.appendChild(rowEl);
+    };
+
+    // Instant matching saved apps / shortcuts
+    for (const sc of shortcutMatches) {
+      const row = el(
+        'button',
+        { type: 'button', className: 'gd-suggestion-item' },
+        createShortcutIconElement(sc, 'gd-suggestion-item__app-icon', 18),
+        el(
+          'span',
+          { className: 'gd-suggestion-item__content' },
+          el('span', { className: 'gd-suggestion-item__title' }, sc.title),
+          el('span', { className: 'gd-suggestion-item__meta' }, extractDomainLabel(sc.url)),
+        ),
+        el('span', { className: 'gd-suggestion-item__badge' }, 'App'),
+      );
+      addItem(row, () => {
+        closeSuggestions();
+        openValidatedUrl(sc.url, settings.search.openInNewTab);
+        searchInput.value = '';
+      });
+    }
+
+    if (shortcutMatches.length > 0 && webSuggestions.length > 0) {
+      suggestionsBox.appendChild(el('div', { className: 'gd-engine-divider', role: 'separator' }));
+    }
+
+    // Live web query suggestions
+    const seen = new Set();
+    for (const suggestion of webSuggestions) {
+      const key = suggestion.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const row = el(
+        'button',
+        { type: 'button', className: 'gd-suggestion-item' },
+        el('span', { className: 'gd-suggestion-item__icon' }, icon('search', 14, 2)),
+        el('span', { className: 'gd-suggestion-item__title' }, suggestion),
+      );
+      addItem(row, () => submitSearchQuery(suggestion));
+    }
+
+    // Always allow direct search when suggestions are empty
+    if (suggestItems.length === 0) {
+      const row = el(
+        'button',
+        { type: 'button', className: 'gd-suggestion-item' },
+        createSearchEngineIcon(provider.id, 15),
+        el('span', { className: 'gd-suggestion-item__title' }, `Search "${trimmed}" on ${provider.name}`),
+      );
+      addItem(row, () => submitSearchQuery(trimmed));
+    }
+
+    suggestionsBox.style.display = 'flex';
+    document.addEventListener('pointerdown', handleSuggestOutside);
+  };
+
+  searchInput.addEventListener('input', () => {
+    searchError.style.display = 'none';
+    const raw = searchInput.value;
+    const trimmed = raw.trim();
+
+    if (suggestTimer) window.clearTimeout(suggestTimer);
+    if (suggestAbort) suggestAbort.abort();
+
+    if (!trimmed) {
+      closeSuggestions();
+      return;
+    }
+
+    if (dropdownOpen) closeDropdown();
+
+    const localMatches = getShortcutSuggestions(trimmed, workspace.shortcuts, 3);
+    renderSuggestions(trimmed, localMatches, []);
+
+    if (settings.search.suggestionsEnabled === false) {
+      return;
+    }
+
+    suggestTimer = window.setTimeout(async () => {
+      suggestAbort = new AbortController();
+      const webItems = await fetchSearchSuggestions(
+        trimmed,
+        settings.search.providerId,
+        suggestAbort.signal,
+      );
+      if (searchInput.value.trim() !== trimmed) return;
+      renderSuggestions(trimmed, localMatches, webItems);
+    }, 150);
+  });
+
+  searchInput.addEventListener('keydown', (e) => {
+    if (suggestionsBox.style.display === 'none' || suggestItems.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      activeSuggestIdx = (activeSuggestIdx + 1) % suggestItems.length;
+      updateSuggestHighlight();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      activeSuggestIdx =
+        activeSuggestIdx <= 0 ? suggestItems.length - 1 : activeSuggestIdx - 1;
+      updateSuggestHighlight();
+    } else if (e.key === 'Escape') {
+      closeSuggestions();
+    }
+  });
+
+  searchInput.addEventListener('focus', () => {
+    const trimmed = searchInput.value.trim();
+    if (!trimmed) return;
+    const localMatches = getShortcutSuggestions(trimmed, workspace.shortcuts, 3);
+    renderSuggestions(trimmed, localMatches, []);
+    if (settings.search.suggestionsEnabled !== false) {
+      if (suggestAbort) suggestAbort.abort();
+      suggestAbort = new AbortController();
+      fetchSearchSuggestions(trimmed, settings.search.providerId, suggestAbort.signal).then(
+        (webItems) => {
+          if (searchInput.value.trim() === trimmed && document.activeElement === searchInput) {
+            renderSuggestions(trimmed, localMatches, webItems);
+          }
+        },
+      );
+    }
+  });
+
   searchWrap.appendChild(searchForm);
   searchWrap.appendChild(dropdown);
+  searchWrap.appendChild(suggestionsBox);
   main.appendChild(searchWrap);
   main.appendChild(searchError);
 

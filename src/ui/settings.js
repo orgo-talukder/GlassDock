@@ -11,7 +11,7 @@ import {
 } from '../features/wallpapers.js';
 import { triggerBackupDownload, validateAndParseBackup } from '../features/backup.js';
 import { openShortcutEditorDialog } from './launcher.js';
-import { createShortcutIconElement } from './brand-icons.js';
+import { createSearchEngineIcon, createShortcutIconElement } from './brand-icons.js';
 import { icon } from './icons.js';
 
 const CATEGORIES = [
@@ -153,6 +153,135 @@ function segmentedControl(options, current, onChange) {
   );
 }
 
+let activeDropdownCleanup = null;
+
+function closeActiveSettingsDropdown() {
+  if (typeof activeDropdownCleanup === 'function') {
+    activeDropdownCleanup();
+    activeDropdownCleanup = null;
+  }
+}
+
+/**
+ * Reusable Liquid Glass dropdown menu rendered in a fixed body portal so it
+ * never gets clipped by scrollable panels or rounded card borders.
+ */
+function glassDropdown({ label, options, value, minWidth = 170, onChange }) {
+  const current = options.find((o) => o.value === value) || options[0];
+
+  const trigger = el(
+    'button',
+    {
+      type: 'button',
+      className: 'gd-provider-trigger',
+      style: { minWidth: `${minWidth}px` },
+      'aria-haspopup': 'listbox',
+      'aria-expanded': 'false',
+      'aria-label': `${label}: ${current.label}`,
+    },
+    el(
+      'span',
+      { className: 'gd-provider-trigger__left' },
+      current.icon ? current.icon() : null,
+      el('span', {}, current.label),
+    ),
+    el('span', { className: 'gd-provider-trigger__chev' }, icon('chevronDown', 14, 2.2)),
+  );
+
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const wasThisOpen = trigger.getAttribute('aria-expanded') === 'true';
+    closeActiveSettingsDropdown();
+    if (wasThisOpen) return;
+
+    const menu = el('div', {
+      className: 'gd-provider-menu gd-glass',
+      role: 'listbox',
+      'aria-label': label,
+    });
+
+    for (const opt of options) {
+      const isSelected = opt.value === value;
+      menu.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            role: 'option',
+            className: `gd-engine-option ${isSelected ? 'gd-engine-option--active' : ''}`,
+            'aria-selected': String(isSelected),
+            onClick: () => {
+              closeActiveSettingsDropdown();
+              if (opt.value !== value) onChange(opt.value);
+            },
+          },
+          opt.icon ? opt.icon() : null,
+          el('span', { className: 'gd-engine-option__name' }, opt.label),
+          isSelected
+            ? el('span', { className: 'gd-engine-option__check' }, icon('check', 14, 2.4))
+            : null,
+        ),
+      );
+    }
+
+    menu.style.position = 'fixed';
+    menu.style.zIndex = '1150';
+    menu.style.visibility = 'hidden';
+    document.body.appendChild(menu);
+
+    const tRect = trigger.getBoundingClientRect();
+    const mRect = menu.getBoundingClientRect();
+    const width = Math.max(tRect.width, mRect.width, 176);
+    menu.style.width = `${width}px`;
+
+    const left = Math.max(8, Math.min(tRect.right - width, window.innerWidth - width - 8));
+    const spaceBelow = window.innerHeight - tRect.bottom - 12;
+    const spaceAbove = tRect.top - 12;
+    const menuH = Math.min(mRect.height, 260);
+    const openUp = spaceBelow < menuH && spaceAbove > spaceBelow;
+    const top = openUp
+      ? Math.max(8, tRect.top - menuH - 6)
+      : Math.min(window.innerHeight - menuH - 8, tRect.bottom + 6);
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = 'visible';
+    trigger.setAttribute('aria-expanded', 'true');
+
+    const onOutside = (ev) => {
+      if (!menu.contains(ev.target) && !trigger.contains(ev.target)) {
+        closeActiveSettingsDropdown();
+      }
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') {
+        closeActiveSettingsDropdown();
+        trigger.focus();
+      }
+    };
+    const onScroll = (ev) => {
+      if (menu.contains(ev.target)) return;
+      closeActiveSettingsDropdown();
+    };
+
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onScroll);
+    window.addEventListener('scroll', onScroll, true);
+
+    activeDropdownCleanup = () => {
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('scroll', onScroll, true);
+      trigger.setAttribute('aria-expanded', 'false');
+      menu.remove();
+    };
+  });
+
+  return trigger;
+}
+
 export function renderSettingsContent({
   settings,
   workspace,
@@ -165,6 +294,7 @@ export function renderSettingsContent({
   onResetSettings,
   onClearAllData,
 }) {
+  closeActiveSettingsDropdown();
   const root = el('div', { className: 'gd-settings' });
 
   // Left sidebar
@@ -284,18 +414,18 @@ export function renderSettingsContent({
         settingRow(
           'Date format',
           'Adjust how the current date appears.',
-          el(
-            'select',
-            {
-              className: 'gd-select',
-              value: settings.general.dateFormat,
-              onChange: (e) =>
-                onUpdateSettings({ general: { ...settings.general, dateFormat: e.target.value } }),
-            },
-            el('option', { value: 'full' }, 'Full (Friday, December 25)'),
-            el('option', { value: 'medium' }, 'Medium (Fri, Dec 25)'),
-            el('option', { value: 'short' }, 'Short (Dec 25, 2026)'),
-          ),
+          glassDropdown({
+            label: 'Date format',
+            minWidth: 210,
+            value: settings.general.dateFormat,
+            options: [
+              { value: 'full', label: 'Full (Friday, December 25)' },
+              { value: 'medium', label: 'Medium (Fri, Dec 25)' },
+              { value: 'short', label: 'Short (Dec 25, 2026)' },
+            ],
+            onChange: (v) =>
+              onUpdateSettings({ general: { ...settings.general, dateFormat: v } }),
+          }),
         ),
       ),
     );
@@ -490,7 +620,7 @@ export function renderSettingsContent({
                     className: 'gd-btn gd-btn--secondary gd-btn--sm',
                     onClick: async () => {
                       await removeCustomWallpaper();
-                      onUpdateSettings({ desktop: { ...settings.desktop, wallpaperId: 'aurora-dusk' } });
+                      onUpdateSettings({ desktop: { ...settings.desktop, wallpaperId: 'abstract-glass-waves' } });
                       showToast('Custom wallpaper removed.');
                     },
                   },
@@ -502,18 +632,18 @@ export function renderSettingsContent({
         settingRow(
           'Wallpaper fit',
           'Adjust how the wallpaper fills the viewport.',
-          el(
-            'select',
-            {
-              className: 'gd-select',
-              value: settings.desktop.wallpaperFit,
-              onChange: (e) =>
-                onUpdateSettings({ desktop: { ...settings.desktop, wallpaperFit: e.target.value } }),
-            },
-            el('option', { value: 'cover' }, 'Cover'),
-            el('option', { value: 'contain' }, 'Contain'),
-            el('option', { value: 'fill' }, 'Fill'),
-          ),
+          glassDropdown({
+            label: 'Wallpaper fit',
+            minWidth: 148,
+            value: settings.desktop.wallpaperFit,
+            options: [
+              { value: 'cover', label: 'Cover' },
+              { value: 'contain', label: 'Contain' },
+              { value: 'fill', label: 'Fill' },
+            ],
+            onChange: (v) =>
+              onUpdateSettings({ desktop: { ...settings.desktop, wallpaperFit: v } }),
+          }),
         ),
         settingRow(
           'Background dim overlay',
@@ -547,23 +677,23 @@ export function renderSettingsContent({
           el(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-            el(
-              'select',
-              {
-                className: 'gd-select',
-                value: widget.size,
-                onChange: (e) =>
-                  onUpdateWorkspace({
-                    ...workspace,
-                    widgets: workspace.widgets.map((w) =>
-                      w.id === widget.id ? { ...w, size: e.target.value } : w,
-                    ),
-                  }),
-              },
-              el('option', { value: 'small' }, 'Small'),
-              el('option', { value: 'medium' }, 'Medium'),
-              el('option', { value: 'large' }, 'Large'),
-            ),
+            glassDropdown({
+              label: `${label} size`,
+              minWidth: 124,
+              value: widget.size,
+              options: [
+                { value: 'small', label: 'Small' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'large', label: 'Large' },
+              ],
+              onChange: (v) =>
+                onUpdateWorkspace({
+                  ...workspace,
+                  widgets: workspace.widgets.map((w) =>
+                    w.id === widget.id ? { ...w, size: v } : w,
+                  ),
+                }),
+            }),
             toggleControl(label, widget.visible, (v) =>
               onUpdateWorkspace({
                 ...workspace,
@@ -592,20 +722,33 @@ export function renderSettingsContent({
     const customErr = el('p', { className: 'gd-error-text', style: { display: 'none' } });
 
     const group = el('div', { className: 'gd-settings__group' });
+
+    const hasCustomEngine = Boolean(
+      settings.search.customUrlTemplate && settings.search.customUrlTemplate.trim(),
+    );
+    const availableProviders = SEARCH_PROVIDERS.filter(
+      (p) => p.id !== 'custom' || hasCustomEngine,
+    );
+    const activeProvider =
+      availableProviders.find((p) => p.id === settings.search.providerId) ||
+      availableProviders[0];
+
     group.appendChild(
       settingRow(
         'Search provider',
         'Select where desktop search queries are sent.',
-        el(
-          'select',
-          {
-            className: 'gd-select',
-            value: settings.search.providerId,
-            onChange: (e) =>
-              onUpdateSettings({ search: { ...settings.search, providerId: e.target.value } }),
-          },
-          ...SEARCH_PROVIDERS.map((p) => el('option', { value: p.id }, p.name)),
-        ),
+        glassDropdown({
+          label: 'Search provider',
+          minWidth: 196,
+          value: activeProvider.id,
+          options: availableProviders.map((p) => ({
+            value: p.id,
+            label: p.name,
+            icon: () => createSearchEngineIcon(p.id, 16),
+          })),
+          onChange: (v) =>
+            onUpdateSettings({ search: { ...settings.search, providerId: v } }),
+        }),
       ),
     );
     group.appendChild(
@@ -618,10 +761,19 @@ export function renderSettingsContent({
       ),
     );
     group.appendChild(
+      settingRow(
+        'Search suggestions',
+        'Show live query autocomplete and matching shortcuts while typing.',
+        toggleControl('Search suggestions', settings.search.suggestionsEnabled !== false, (v) =>
+          onUpdateSettings({ search: { ...settings.search, suggestionsEnabled: v } }),
+        ),
+      ),
+    );
+    group.appendChild(
       el(
         'div',
         { className: 'gd-settings__row gd-settings__row--stack' },
-        el('div', { className: 'gd-settings__label' }, el('strong', {}, 'Custom URL template'), el('span', {}, 'Required when provider is Custom. Use {query} where the search term belongs.')),
+        el('div', { className: 'gd-settings__label' }, el('strong', {}, 'Add custom search engine'), el('span', {}, 'Use {query} where the search term belongs (e.g. https://kagi.com/search?q={query}).')),
         el(
           'div',
           { style: { display: 'flex', gap: '8px' } },

@@ -38,7 +38,7 @@ function centeredBounds(width, height, offsetY = -12) {
 
 export function createInitialWindowState() {
   const settingsBounds = centeredBounds(860, 560, 0);
-  const launcherBounds = centeredBounds(800, 500, 0);
+  const launcherBounds = centeredBounds(820, 520, 0);
 
   return {
     focusedId: null,
@@ -70,9 +70,9 @@ export function createInitialWindowState() {
         bounds: launcherBounds,
         restoreBounds: { ...launcherBounds },
         minBounds: { width: 440, height: 340 },
-        resizable: true,
+        resizable: false,
         minimizable: true,
-        maximizable: true,
+        maximizable: false,
       },
     },
   };

@@ -14,8 +14,12 @@ import {
   migrateWorkspace,
 } from '../src/services/migrations.js';
 import { mapGlassIntensityToTokens, resolveTheme } from '../src/features/appearance.js';
-import { buildSearchUrl } from '../src/features/search.js';
-import { buildShortcut, reorderShortcuts } from '../src/features/shortcuts.js';
+import { buildSearchUrl, getShortcutSuggestions } from '../src/features/search.js';
+import {
+  buildShortcut,
+  inferShortcutCategory,
+  reorderShortcuts,
+} from '../src/features/shortcuts.js';
 import { createBackupPayload, validateAndParseBackup } from '../src/features/backup.js';
 import {
   createInitialWindowState,
@@ -59,6 +63,19 @@ test('buildSearchUrl encodes queries and validates empty input', () => {
   assert.equal(custom.url, 'https://kagi.com/search?q=glass%20desk');
 
   assert.equal(buildSearchUrl('abc', 'custom', '').ok, false);
+});
+
+test('getShortcutSuggestions matches titles and URLs with exact priority', () => {
+  const list = [
+    { id: '1', title: 'YouTube Music', url: 'https://music.youtube.com/' },
+    { id: '2', title: 'YouTube', url: 'https://www.youtube.com/' },
+    { id: '3', title: 'GitHub', url: 'https://github.com/' },
+  ];
+  const matches = getShortcutSuggestions('youtube', list, 4);
+  assert.equal(matches.length, 2);
+  assert.equal(matches[0].title, 'YouTube');
+  assert.equal(matches[1].title, 'YouTube Music');
+  assert.equal(getShortcutSuggestions('   ', list).length, 0);
 });
 
 // --- Date/Time ---
@@ -111,7 +128,7 @@ test('migrateSettings normalizes corrupt/missing data with safe defaults', () =>
 
 test('migrateWorkspace drops unsafe shortcut URLs and preserves valid ones', () => {
   const result = migrateWorkspace({
-    schemaVersion: 3,
+    schemaVersion: 5,
     shortcuts: [
       { id: '1', title: 'Bad', url: 'javascript:alert(1)', order: 0 },
       { id: '2', title: 'Good', url: 'https://example.com', order: 5, isPinnedToDock: true },
@@ -138,11 +155,15 @@ test('migrateWorkspace upgrades v1 workspaces by merging missing Google Suite ap
     ],
     notes: [],
   });
-  assert.equal(result.schemaVersion, 3);
-  assert.ok(result.shortcuts.length >= 40);
+  assert.equal(result.schemaVersion, 5);
+  assert.ok(result.shortcuts.length >= 75);
   assert.equal(result.shortcuts[0].title, 'My Site');
   assert.ok(!result.shortcuts.some((s) => s.url.includes('developer.mozilla.org')));
   assert.ok(result.shortcuts.some((s) => s.title === 'NotebookLM'));
+  assert.ok(result.shortcuts.some((s) => s.title === 'Telegram'));
+  assert.ok(result.shortcuts.some((s) => s.title === 'Perplexity'));
+  assert.ok(result.shortcuts.some((s) => s.title === 'Claude'));
+  assert.ok(result.shortcuts.some((s) => s.title === 'DeepSeek'));
   assert.ok(result.shortcuts.some((s) => s.title === 'Google Flights' || s.title === 'Flights'));
 });
 
@@ -172,6 +193,17 @@ test('buildShortcut and reorderShortcuts work properly', () => {
   assert.equal(reordered[0].order, 0);
   assert.equal(reordered[1].title, 'A');
   assert.equal(reordered[1].order, 1);
+});
+
+test('inferShortcutCategory groups AI, Google, Social, Dev, and custom sites', () => {
+  assert.equal(inferShortcutCategory({ url: 'https://claude.ai/' }), 'ai');
+  assert.equal(inferShortcutCategory({ url: 'https://gemini.google.com/' }), 'ai');
+  assert.equal(inferShortcutCategory({ url: 'https://notebooklm.google.com/' }), 'ai');
+  assert.equal(inferShortcutCategory({ url: 'https://drive.google.com/' }), 'google');
+  assert.equal(inferShortcutCategory({ url: 'https://www.youtube.com/' }), 'google');
+  assert.equal(inferShortcutCategory({ url: 'https://web.telegram.org/' }), 'social');
+  assert.equal(inferShortcutCategory({ url: 'https://github.com/' }), 'dev');
+  assert.equal(inferShortcutCategory({ url: 'https://example.com/' }), 'other');
 });
 
 // --- Backup ---

@@ -22,6 +22,36 @@ export const SEARCH_PROVIDERS = [
     template: 'https://search.brave.com/search?q={query}',
   },
   {
+    id: 'youtube',
+    name: 'YouTube',
+    template: 'https://www.youtube.com/results?search_query={query}',
+  },
+  {
+    id: 'chatgpt',
+    name: 'ChatGPT',
+    template: 'https://chatgpt.com/?q={query}',
+  },
+  {
+    id: 'wikipedia',
+    name: 'Wikipedia',
+    template: 'https://en.wikipedia.org/w/index.php?search={query}',
+  },
+  {
+    id: 'reddit',
+    name: 'Reddit',
+    template: 'https://www.reddit.com/search/?q={query}',
+  },
+  {
+    id: 'amazon',
+    name: 'Amazon',
+    template: 'https://www.amazon.com/s?k={query}',
+  },
+  {
+    id: 'maps',
+    name: 'Google Maps',
+    template: 'https://www.google.com/maps/search/{query}',
+  },
+  {
     id: 'custom',
     name: 'Custom',
     template: '',
@@ -63,4 +93,64 @@ export function buildSearchUrl(query, providerId, customTemplate = '') {
 
   const built = provider.template.replace('{query}', encoded);
   return { ok: true, url: built };
+}
+
+/**
+ * Returns local saved shortcut suggestions matching a search query.
+ * Works instantaneously offline with zero network calls.
+ * @param {string} query
+ * @param {Array<{ id: string, title: string, url: string }>} shortcuts
+ * @param {number} [limit]
+ */
+export function getShortcutSuggestions(query, shortcuts, limit = 4) {
+  const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (!q || !Array.isArray(shortcuts)) return [];
+
+  const scored = [];
+  for (const sc of shortcuts) {
+    if (!sc || typeof sc.title !== 'string' || typeof sc.url !== 'string') continue;
+    const title = sc.title.toLowerCase();
+    const url = sc.url.toLowerCase();
+    let score = 0;
+    if (title === q) score = 100;
+    else if (title.startsWith(q)) score = 70;
+    else if (title.includes(q)) score = 40;
+    else if (url.includes(q)) score = 20;
+    if (score > 0) scored.push({ sc, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.sc.title.localeCompare(b.sc.title));
+  return scored.slice(0, limit).map((item) => item.sc);
+}
+
+/**
+ * Fetches live autocomplete suggestions from Google Suggest endpoint.
+ * Gracefully returns [] if offline, blocked, or aborted.
+ * @param {string} query
+ * @param {string} [providerId]
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<string[]>}
+ */
+export async function fetchSearchSuggestions(query, providerId = 'google', signal) {
+  const trimmed = typeof query === 'string' ? query.trim() : '';
+  if (!trimmed || typeof fetch !== 'function') return [];
+
+  const endpoint = new URL('https://suggestqueries.google.com/complete/search');
+  endpoint.searchParams.set('client', 'firefox');
+  endpoint.searchParams.set('q', trimmed);
+  if (providerId === 'youtube') {
+    endpoint.searchParams.set('ds', 'yt');
+  }
+
+  try {
+    const response = await fetch(endpoint.toString(), { signal });
+    if (!response.ok) return [];
+    const data = await response.json();
+    if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
+    return data[1]
+      .filter((item) => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
 }

@@ -1,6 +1,11 @@
-import { el, showToast } from '../utils/dom.js';
+import { clearElement, el, showToast } from '../utils/dom.js';
 import { openValidatedUrl } from '../services/chrome-api.js';
-import { buildShortcut, reorderShortcuts } from '../features/shortcuts.js';
+import {
+  buildShortcut,
+  inferShortcutCategory,
+  reorderShortcuts,
+  SHORTCUT_CATEGORIES,
+} from '../features/shortcuts.js';
 import { createShortcutIconElement } from './brand-icons.js';
 import { icon } from './icons.js';
 
@@ -237,20 +242,252 @@ export function renderLauncherContent({
   settings,
   workspace,
   filterQuery,
+  activeCategory = 'all',
   onFilterChange,
+  onCategoryChange,
   onShortcutsChange,
   onOpenWindow,
 }) {
   closeActiveContextMenu();
 
   const root = el('div', { className: 'gd-launcher' });
+  const catsBar = el('div', {
+    className: 'gd-launcher__cats',
+    role: 'tablist',
+    'aria-label': 'Filter apps by category',
+  });
+  const content = el('div', { className: 'gd-launcher__content' });
+
+  let currentQuery = filterQuery || '';
+  let currentCategory = activeCategory || 'all';
+  let draggedId = null;
+
+  // Precompute category counts for pills
+  const categoryCounts = { all: workspace.shortcuts.length };
+  for (const sc of workspace.shortcuts) {
+    const cat = inferShortcutCategory(sc);
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+  }
+
+  const createTile = (sc, allowDrag) => {
+    const openMenuAt = (clientX, clientY) => {
+      openShortcutContextMenu({
+        x: clientX,
+        y: clientY,
+        shortcut: sc,
+        openInNewTab: settings.search.openInNewTab,
+        onTogglePin: () => {
+          onShortcutsChange(
+            workspace.shortcuts.map((item) =>
+              item.id === sc.id ? { ...item, isPinnedToDock: !item.isPinnedToDock } : item,
+            ),
+          );
+          showToast(sc.isPinnedToDock ? `Unpinned "${sc.title}"` : `Pinned "${sc.title}" to Dock`);
+        },
+        onEdit: () => {
+          openShortcutEditorDialog({
+            existing: sc,
+            onSave: (updated) => {
+              onShortcutsChange(
+                workspace.shortcuts.map((item) => (item.id === sc.id ? updated : item)),
+              );
+              showToast(`Updated "${updated.title}"`);
+            },
+          });
+        },
+        onDelete: () => {
+          onShortcutsChange(workspace.shortcuts.filter((item) => item.id !== sc.id));
+          showToast(`Removed "${sc.title}"`);
+        },
+      });
+    };
+
+    const tile = el('button', {
+      type: 'button',
+      className: 'gd-app-tile',
+      title: `${sc.title} — Right-click for options`,
+      draggable: allowDrag,
+      onClick: () => openValidatedUrl(sc.url, settings.search.openInNewTab),
+      onContextMenu: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openMenuAt(e.clientX, e.clientY);
+      },
+      onKeyDown: (e) => {
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault();
+          const rect = tile.getBoundingClientRect();
+          openMenuAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        }
+      },
+      onDragStart: (e) => {
+        closeActiveContextMenu();
+        draggedId = sc.id;
+        tile.classList.add('gd-app-tile--dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      },
+      onDragEnd: () => {
+        draggedId = null;
+        tile.classList.remove('gd-app-tile--dragging');
+      },
+      onDragOver: (e) => {
+        if (!draggedId || draggedId === sc.id) return;
+        e.preventDefault();
+        tile.classList.add('gd-app-tile--dragover');
+      },
+      onDragLeave: () => {
+        tile.classList.remove('gd-app-tile--dragover');
+      },
+      onDrop: (e) => {
+        e.preventDefault();
+        tile.classList.remove('gd-app-tile--dragover');
+        if (!draggedId || draggedId === sc.id) return;
+        const reordered = reorderShortcuts(workspace.shortcuts, draggedId, sc.id);
+        onShortcutsChange(reordered);
+      },
+    });
+
+    tile.appendChild(createShortcutIconElement(sc, 'gd-app-tile__icon', 30));
+    tile.appendChild(
+      el(
+        'span',
+        { className: 'gd-app-tile__label-row' },
+        sc.isPinnedToDock
+          ? el('span', { className: 'gd-app-tile__pin-dot', title: 'Pinned to Dock', 'aria-hidden': 'true' })
+          : null,
+        el('span', { className: 'gd-app-tile__name' }, sc.title),
+      ),
+    );
+    return tile;
+  };
+
+  const renderCategoryPills = () => {
+    clearElement(catsBar);
+    for (const cat of SHORTCUT_CATEGORIES) {
+      const count = categoryCounts[cat.id] || 0;
+      if (cat.id !== 'all' && count === 0) continue;
+      const isActive = cat.id === currentCategory;
+      catsBar.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(isActive),
+            className: `gd-cat-pill ${isActive ? 'gd-cat-pill--active' : ''}`,
+            onClick: () => {
+              currentCategory = cat.id;
+              if (onCategoryChange) onCategoryChange(cat.id);
+              renderCategoryPills();
+              renderGrid();
+              content.scrollTop = 0;
+            },
+          },
+          el('span', {}, cat.label),
+          el('span', { className: 'gd-cat-pill__count' }, String(count)),
+        ),
+      );
+    }
+  };
+
+  const renderGrid = () => {
+    clearElement(content);
+    const q = currentQuery.trim().toLowerCase();
+
+    const filteredShortcuts = workspace.shortcuts.filter((sc) => {
+      const matchesCat =
+        currentCategory === 'all' || inferShortcutCategory(sc) === currentCategory;
+      if (!matchesCat) return false;
+      return !q || sc.title.toLowerCase().includes(q) || sc.url.toLowerCase().includes(q);
+    });
+
+    if (filteredShortcuts.length === 0) {
+      content.appendChild(
+        el(
+          'div',
+          { className: 'gd-empty-card gd-glass', style: { width: '100%' } },
+          el(
+            'span',
+            {},
+            q
+              ? `No apps matched "${currentQuery}".`
+              : 'No shortcuts in this category yet. Click "+ Add" to add one.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    content.appendChild(
+      el(
+        'div',
+        { className: 'gd-launcher__meta' },
+        el('span', {}, `${filteredShortcuts.length} ${filteredShortcuts.length === 1 ? 'app' : 'apps'}`),
+        el('span', {}, 'Right-click for options • Drag to reorder'),
+      ),
+    );
+
+    const allowDrag = !q;
+
+    // Group visually by category when viewing "All"
+    if (currentCategory === 'all') {
+      const groups = new Map();
+      for (const sc of filteredShortcuts) {
+        const catId = inferShortcutCategory(sc);
+        if (!groups.has(catId)) groups.set(catId, []);
+        groups.get(catId).push(sc);
+      }
+
+      for (const catDef of SHORTCUT_CATEGORIES) {
+        if (catDef.id === 'all') continue;
+        const items = groups.get(catDef.id);
+        if (!items || items.length === 0) continue;
+
+        const grid = el('div', {
+          className: 'gd-launcher__grid',
+          style: { gridTemplateColumns: `repeat(${settings.desktop.launcherColumns}, minmax(0, 1fr))` },
+        });
+        for (const sc of items) {
+          grid.appendChild(createTile(sc, allowDrag));
+        }
+
+        content.appendChild(
+          el(
+            'section',
+            { className: 'gd-launcher__group' },
+            el(
+              'h3',
+              { className: 'gd-launcher__group-header' },
+              el('span', {}, catDef.label),
+              el('span', { className: 'gd-launcher__group-count' }, String(items.length)),
+            ),
+            grid,
+          ),
+        );
+      }
+      return;
+    }
+
+    const grid = el('div', {
+      className: 'gd-launcher__grid',
+      style: { gridTemplateColumns: `repeat(${settings.desktop.launcherColumns}, minmax(0, 1fr))` },
+    });
+    for (const sc of filteredShortcuts) {
+      grid.appendChild(createTile(sc, allowDrag));
+    }
+    content.appendChild(grid);
+  };
 
   const searchInput = el('input', {
     type: 'search',
     placeholder: 'Search apps and shortcuts...',
-    value: filterQuery,
+    value: currentQuery,
     'aria-label': 'Filter launcher shortcuts',
-    onInput: (e) => onFilterChange(e.target.value),
+    onInput: (e) => {
+      currentQuery = e.target.value;
+      onFilterChange(currentQuery);
+      renderGrid();
+    },
   });
 
   root.appendChild(
@@ -293,138 +530,9 @@ export function renderLauncherContent({
     ),
   );
 
-  const content = el('div', { className: 'gd-launcher__content' });
-  const q = filterQuery.trim().toLowerCase();
-
-  const filteredShortcuts = workspace.shortcuts.filter(
-    (sc) => !q || sc.title.toLowerCase().includes(q) || sc.url.toLowerCase().includes(q),
-  );
-
-  if (filteredShortcuts.length === 0) {
-    content.appendChild(
-      el(
-        'div',
-        { className: 'gd-empty-card gd-glass', style: { width: '100%' } },
-        el(
-          'span',
-          {},
-          q
-            ? `No apps matched "${filterQuery}".`
-            : 'No shortcuts yet. Click "+ Add" to add your favorite websites.',
-        ),
-      ),
-    );
-  } else {
-    content.appendChild(
-      el(
-        'div',
-        { className: 'gd-launcher__meta' },
-        el('span', {}, `${filteredShortcuts.length} ${filteredShortcuts.length === 1 ? 'app' : 'apps'}`),
-        el('span', {}, 'Right-click for options • Drag to reorder'),
-      ),
-    );
-
-    const grid = el('div', {
-      className: 'gd-launcher__grid',
-      style: { gridTemplateColumns: `repeat(${settings.desktop.launcherColumns}, minmax(0, 1fr))` },
-    });
-
-    let draggedId = null;
-
-    for (const sc of filteredShortcuts) {
-      const openMenuAt = (clientX, clientY) => {
-        openShortcutContextMenu({
-          x: clientX,
-          y: clientY,
-          shortcut: sc,
-          openInNewTab: settings.search.openInNewTab,
-          onTogglePin: () => {
-            onShortcutsChange(
-              workspace.shortcuts.map((item) =>
-                item.id === sc.id ? { ...item, isPinnedToDock: !item.isPinnedToDock } : item,
-              ),
-            );
-            showToast(sc.isPinnedToDock ? `Unpinned "${sc.title}"` : `Pinned "${sc.title}" to Dock`);
-          },
-          onEdit: () => {
-            openShortcutEditorDialog({
-              existing: sc,
-              onSave: (updated) => {
-                onShortcutsChange(
-                  workspace.shortcuts.map((item) => (item.id === sc.id ? updated : item)),
-                );
-                showToast(`Updated "${updated.title}"`);
-              },
-            });
-          },
-          onDelete: () => {
-            onShortcutsChange(workspace.shortcuts.filter((item) => item.id !== sc.id));
-            showToast(`Removed "${sc.title}"`);
-          },
-        });
-      };
-
-      const tile = el('button', {
-        type: 'button',
-        className: 'gd-app-tile',
-        title: `${sc.title} — Right-click for options`,
-        draggable: !q,
-        onClick: () => openValidatedUrl(sc.url, settings.search.openInNewTab),
-        onContextMenu: (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          openMenuAt(e.clientX, e.clientY);
-        },
-        onKeyDown: (e) => {
-          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-            e.preventDefault();
-            const rect = tile.getBoundingClientRect();
-            openMenuAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
-          }
-        },
-        onDragStart: (e) => {
-          closeActiveContextMenu();
-          draggedId = sc.id;
-          tile.classList.add('gd-app-tile--dragging');
-          e.dataTransfer.effectAllowed = 'move';
-        },
-        onDragEnd: () => {
-          draggedId = null;
-          tile.classList.remove('gd-app-tile--dragging');
-        },
-        onDragOver: (e) => {
-          if (!draggedId || draggedId === sc.id) return;
-          e.preventDefault();
-          tile.classList.add('gd-app-tile--dragover');
-        },
-        onDragLeave: () => {
-          tile.classList.remove('gd-app-tile--dragover');
-        },
-        onDrop: (e) => {
-          e.preventDefault();
-          tile.classList.remove('gd-app-tile--dragover');
-          if (!draggedId || draggedId === sc.id) return;
-          const reordered = reorderShortcuts(workspace.shortcuts, draggedId, sc.id);
-          onShortcutsChange(reordered);
-        },
-      });
-
-      tile.appendChild(createShortcutIconElement(sc, 'gd-app-tile__icon', 30));
-      tile.appendChild(
-        el(
-          'span',
-          { className: 'gd-app-tile__label-row' },
-          sc.isPinnedToDock ? el('span', { className: 'gd-app-tile__pin-dot', title: 'Pinned to Dock', 'aria-hidden': 'true' }) : null,
-          el('span', { className: 'gd-app-tile__name' }, sc.title),
-        ),
-      );
-
-      grid.appendChild(tile);
-    }
-
-    content.appendChild(grid);
-  }
-
+  renderCategoryPills();
+  renderGrid();
+  root.appendChild(catsBar);
   root.appendChild(content);
   return root;
 }
