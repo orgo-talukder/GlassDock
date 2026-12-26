@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS = {
     timeFormat: '12h',
     dateFormat: 'full',
     showSeconds: false,
+    clockStyle: 'glass',
   },
   appearance: {
     theme: 'system',
@@ -71,6 +72,7 @@ const DOCK_SIZES = ['small', 'medium', 'large'];
 const WALLPAPER_FITS = ['cover', 'contain', 'fill'];
 const TIME_FORMATS = ['12h', '24h'];
 const DATE_FORMATS = ['full', 'medium', 'short'];
+const CLOCK_STYLES = ['glass', 'bold', 'minimal'];
 const WIDGET_TYPES = ['clock', 'notes', 'calendar', 'pomodoro', 'focus', 'worldclock', 'quote'];
 const WIDGET_SIZES = ['small', 'medium', 'large'];
 
@@ -242,6 +244,7 @@ export function migrateSettings(raw) {
       timeFormat: asEnum(general.timeFormat, TIME_FORMATS, DEFAULT_SETTINGS.general.timeFormat),
       dateFormat: asEnum(general.dateFormat, DATE_FORMATS, DEFAULT_SETTINGS.general.dateFormat),
       showSeconds: asBoolean(general.showSeconds, DEFAULT_SETTINGS.general.showSeconds),
+      clockStyle: asEnum(general.clockStyle, CLOCK_STYLES, DEFAULT_SETTINGS.general.clockStyle),
     },
     appearance: {
       theme: asEnum(appearance.theme, THEME_MODES, DEFAULT_SETTINGS.appearance.theme),

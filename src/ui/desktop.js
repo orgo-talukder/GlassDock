@@ -1,5 +1,5 @@
 import { clearElement, el } from '../utils/dom.js';
-import { formatDate, formatTime, getGreeting } from '../utils/date-time.js';
+import { formatDate, formatTimeParts, getGreeting } from '../utils/date-time.js';
 import { extractDomainLabel } from '../utils/url.js';
 import {
   buildSearchUrl,
@@ -34,34 +34,49 @@ export function renderDesktop({
       .join(' '),
   });
 
-  // Hero clock & greeting (clean, focused — no top-left chrome clutter)
-  const hero = el('section', { className: 'gd-hero', 'aria-label': 'Current time and greeting' });
+  // Hero clock & greeting (3-tier macOS Tahoe Lock Screen hierarchy)
+  const clockStyle = settings.general.clockStyle || 'glass';
+  const hero = el('section', {
+    className: `gd-hero gd-hero--${clockStyle}`,
+    'aria-label': 'Current time and greeting',
+  });
+  hero.appendChild(
+    el(
+      'div',
+      { className: 'gd-hero__date', dataset: { date: 'hero' } },
+      formatDate(now, settings.general.dateFormat),
+    ),
+  );
+  const { time: heroDigits, period: heroPeriod } = formatTimeParts(
+    now,
+    settings.general.timeFormat,
+    settings.general.showSeconds,
+  );
   hero.appendChild(
     el(
       'div',
       { className: 'gd-hero__time', dataset: { clock: 'hero' } },
-      formatTime(now, settings.general.timeFormat, settings.general.showSeconds),
-    ),
-  );
-  const metaRow = el('div', { className: 'gd-hero__meta' });
-  metaRow.appendChild(
-    el(
-      'span',
-      { dataset: { date: 'hero' } },
-      formatDate(now, settings.general.dateFormat),
+      el('span', { className: 'gd-hero__time-main', dataset: { clockMain: 'hero' } }, heroDigits),
+      el(
+        'span',
+        {
+          className: 'gd-hero__period',
+          dataset: { clockPeriod: 'hero' },
+          style: heroPeriod ? undefined : { display: 'none' },
+        },
+        heroPeriod,
+      ),
     ),
   );
   if (settings.general.greetingEnabled) {
-    metaRow.appendChild(el('span', { className: 'gd-hero__sep', 'aria-hidden': 'true' }, '•'));
-    metaRow.appendChild(
+    hero.appendChild(
       el(
         'h1',
-        { dataset: { greeting: 'hero' }, style: { fontSize: 'inherit', fontWeight: 'inherit' } },
+        { className: 'gd-hero__greeting', dataset: { greeting: 'hero' } },
         getGreeting(now.getHours(), settings.general.greetingName),
       ),
     );
   }
-  hero.appendChild(metaRow);
   main.appendChild(hero);
 
   // Search Bar with clickable Search Engine switcher dropdown

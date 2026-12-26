@@ -1,5 +1,5 @@
 import { clearElement, el, showToast } from '../utils/dom.js';
-import { formatDate, formatTime, getGreeting } from '../utils/date-time.js';
+import { formatDate, formatTime, formatTimeParts, getGreeting } from '../utils/date-time.js';
 import {
   clearAllLocalData,
   loadSettings,
@@ -63,11 +63,26 @@ function updateClockInPlace() {
   if (!state.settings) return;
   const now = new Date();
   const timeText = formatTime(now, state.settings.general.timeFormat, state.settings.general.showSeconds);
+  const { time: heroDigits, period: heroPeriod } = formatTimeParts(
+    now,
+    state.settings.general.timeFormat,
+    state.settings.general.showSeconds,
+  );
   const dateText = formatDate(now, state.settings.general.dateFormat);
   const greetingText = getGreeting(now.getHours(), state.settings.general.greetingName);
 
-  const heroTime = document.querySelector('[data-clock="hero"]');
-  if (heroTime) heroTime.textContent = timeText;
+  const heroTimeMain = document.querySelector('[data-clock-main="hero"]');
+  const heroTimePeriod = document.querySelector('[data-clock-period="hero"]');
+  if (heroTimeMain) {
+    heroTimeMain.textContent = heroDigits;
+    if (heroTimePeriod) {
+      heroTimePeriod.textContent = heroPeriod;
+      heroTimePeriod.style.display = heroPeriod ? '' : 'none';
+    }
+  } else {
+    const heroTime = document.querySelector('[data-clock="hero"]');
+    if (heroTime) heroTime.textContent = timeText;
+  }
   const heroDate = document.querySelector('[data-date="hero"]');
   if (heroDate) heroDate.textContent = dateText;
   const heroGreeting = document.querySelector('[data-greeting="hero"]');

@@ -394,6 +394,19 @@ export function renderSettingsContent({
           }),
         ),
         settingRow(
+          'Clock style',
+          'Choose the typography finish for the hero clock.',
+          segmentedControl(
+            [
+              { value: 'glass', label: 'Liquid Glass' },
+              { value: 'bold', label: 'Bold' },
+              { value: 'minimal', label: 'Minimal' },
+            ],
+            settings.general.clockStyle || 'glass',
+            (v) => onUpdateSettings({ general: { ...settings.general, clockStyle: v } }),
+          ),
+        ),
+        settingRow(
           'Time format',
           'Choose 12-hour or 24-hour clock format.',
           segmentedControl(
