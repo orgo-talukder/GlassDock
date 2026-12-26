@@ -642,7 +642,7 @@ export function renderSettingsContent({
                     className: 'gd-btn gd-btn--secondary gd-btn--sm',
                     onClick: async () => {
                       await removeCustomWallpaper();
-                      onUpdateSettings({ desktop: { ...settings.desktop, wallpaperId: 'abstract-glass-waves' } });
+                      onUpdateSettings({ desktop: { ...settings.desktop, wallpaperId: 'default-wallpaper' } });
                       showToast('Custom wallpaper removed.');
                     },
                   },

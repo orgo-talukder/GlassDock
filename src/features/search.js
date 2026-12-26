@@ -22,6 +22,51 @@ export const SEARCH_PROVIDERS = [
     template: 'https://search.brave.com/search?q={query}',
   },
   {
+    id: 'startpage',
+    name: 'Startpage',
+    template: 'https://www.startpage.com/sp/search?query={query}',
+  },
+  {
+    id: 'yahoo',
+    name: 'Yahoo',
+    template: 'https://search.yahoo.com/search?p={query}',
+  },
+  {
+    id: 'ecosia',
+    name: 'Ecosia',
+    template: 'https://www.ecosia.org/search?q={query}',
+  },
+  {
+    id: 'qwant',
+    name: 'Qwant',
+    template: 'https://www.qwant.com/?q={query}',
+  },
+  {
+    id: 'yandex',
+    name: 'Yandex',
+    template: 'https://yandex.com/search/?text={query}',
+  },
+  {
+    id: 'kagi',
+    name: 'Kagi',
+    template: 'https://kagi.com/search?q={query}',
+  },
+  {
+    id: 'mojeek',
+    name: 'Mojeek',
+    template: 'https://www.mojeek.com/search?q={query}',
+  },
+  {
+    id: 'swisscows',
+    name: 'Swisscows',
+    template: 'https://swisscows.com/en/web?query={query}',
+  },
+  {
+    id: 'perplexity',
+    name: 'Perplexity',
+    template: 'https://www.perplexity.ai/search?q={query}',
+  },
+  {
     id: 'youtube',
     name: 'YouTube',
     template: 'https://www.youtube.com/results?search_query={query}',
@@ -30,6 +75,11 @@ export const SEARCH_PROVIDERS = [
     id: 'chatgpt',
     name: 'ChatGPT',
     template: 'https://chatgpt.com/?q={query}',
+  },
+  {
+    id: 'github',
+    name: 'GitHub',
+    template: 'https://github.com/search?q={query}',
   },
   {
     id: 'wikipedia',

@@ -10,7 +10,7 @@ import {
 } from '../utils/validation.js';
 import { validateExternalUrl } from '../utils/url.js';
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 2;
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 3;
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 8;
 
 export const DEFAULT_ACCENT_COLORS = [
@@ -48,7 +48,7 @@ export const DEFAULT_SETTINGS = {
     showMinimizedWindows: true,
   },
   desktop: {
-    wallpaperId: 'abstract-glass-waves',
+    wallpaperId: 'default-wallpaper',
     wallpaperFit: 'cover',
     overlayDim: 16,
     launcherColumns: 5,
@@ -228,6 +228,10 @@ export function migrateSettings(raw) {
     storedVersion < 2
       ? false
       : asBoolean(desktop.showQuickLinks, DEFAULT_SETTINGS.desktop.showQuickLinks);
+  const wallpaperId =
+    storedVersion < 3
+      ? DEFAULT_SETTINGS.desktop.wallpaperId
+      : asString(desktop.wallpaperId, DEFAULT_SETTINGS.desktop.wallpaperId);
 
   return {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
@@ -263,7 +267,7 @@ export function migrateSettings(raw) {
       ),
     },
     desktop: {
-      wallpaperId: asString(desktop.wallpaperId, DEFAULT_SETTINGS.desktop.wallpaperId),
+      wallpaperId,
       wallpaperFit: asEnum(desktop.wallpaperFit, WALLPAPER_FITS, DEFAULT_SETTINGS.desktop.wallpaperFit),
       overlayDim: Math.round(
         asNumber(desktop.overlayDim, DEFAULT_SETTINGS.desktop.overlayDim, 0, 70),

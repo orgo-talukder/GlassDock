@@ -13,7 +13,139 @@ export const ALLOWED_WALLPAPER_TYPES = new Set([
 ]);
 
 export const BUILTIN_WALLPAPERS = [
-  // Royalty-free 4K (3840x2160) WebP Wallpapers
+  // Default Wallpaper (User Collection)
+  {
+    id: 'default-wallpaper',
+    name: 'Default Wallpaper',
+    css: 'url("./wallpapers/default-wallpaper.webp")',
+  },
+  // Added 4K WebP Collection
+  {
+    id: 'abstract-waves-1',
+    name: 'Abstract Waves I',
+    css: 'url("./wallpapers/abstract-waves-1.webp")',
+  },
+  {
+    id: 'abstract-waves-2',
+    name: 'Abstract Waves II',
+    css: 'url("./wallpapers/abstract-waves-2.webp")',
+  },
+  {
+    id: 'aurora-borealis',
+    name: 'Aurora Borealis',
+    css: 'url("./wallpapers/aurora-borealis.webp")',
+  },
+  {
+    id: 'lofoten-mountains',
+    name: 'Lofoten Mountains',
+    css: 'url("./wallpapers/lofoten-mountains.webp")',
+  },
+  {
+    id: 'iceberg-sailboat',
+    name: 'Iceberg Sailboat',
+    css: 'url("./wallpapers/iceberg-sailboat.webp")',
+  },
+  {
+    id: 'wooden-cabin-cozy',
+    name: 'Wooden Cabin Cozy',
+    css: 'url("./wallpapers/wooden-cabin-cozy.webp")',
+  },
+  {
+    id: 'christmas-eve-cabin',
+    name: 'Christmas Eve Cabin',
+    css: 'url("./wallpapers/christmas-eve-cabin.webp")',
+  },
+  {
+    id: 'christmas-tree',
+    name: 'Christmas Tree',
+    css: 'url("./wallpapers/christmas-tree.webp")',
+  },
+  {
+    id: 'snowman-sunset',
+    name: 'Snowman Sunset',
+    css: 'url("./wallpapers/snowman-sunset.webp")',
+  },
+  {
+    id: '2027-new-year',
+    name: '2027 New Year',
+    css: 'url("./wallpapers/2027-new-year.webp")',
+  },
+  {
+    id: 'circles-gradient',
+    name: 'Circles Gradient',
+    css: 'url("./wallpapers/circles-gradient.webp")',
+  },
+  {
+    id: 'purple-background',
+    name: 'Purple Background',
+    css: 'url("./wallpapers/purple-background.webp")',
+  },
+  {
+    id: 'sunset-colorful',
+    name: 'Sunset Colorful',
+    css: 'url("./wallpapers/sunset-colorful.webp")',
+  },
+  {
+    id: 'solar-system-1',
+    name: 'Solar System I',
+    css: 'url("./wallpapers/solar-system-1.webp")',
+  },
+  {
+    id: 'solar-system-2',
+    name: 'Solar System II',
+    css: 'url("./wallpapers/solar-system-2.webp")',
+  },
+  {
+    id: 'windows-11-2027',
+    name: 'Windows 11 2027',
+    css: 'url("./wallpapers/windows-11-2027.webp")',
+  },
+  {
+    id: 'windows-11-core',
+    name: 'Windows 11 Core',
+    css: 'url("./wallpapers/windows-11-core.webp")',
+  },
+  {
+    id: 'windows-11-creator',
+    name: 'Windows 11 Creator',
+    css: 'url("./wallpapers/windows-11-creator.webp")',
+  },
+  {
+    id: 'windows-11-dark',
+    name: 'Windows 11 Dark',
+    css: 'url("./wallpapers/windows-11-dark.webp")',
+  },
+  {
+    id: 'windows-11-everyday',
+    name: 'Windows 11 Everyday',
+    css: 'url("./wallpapers/windows-11-everyday.webp")',
+  },
+  {
+    id: 'windows-11-light',
+    name: 'Windows 11 Light',
+    css: 'url("./wallpapers/windows-11-light.webp")',
+  },
+  {
+    id: 'windows-11-premium',
+    name: 'Windows 11 Premium',
+    css: 'url("./wallpapers/windows-11-premium.webp")',
+  },
+  {
+    id: 'windows-11-blue-logo',
+    name: 'Windows 11 Blue',
+    css: 'url("./wallpapers/windows-11-blue-logo.webp")',
+  },
+  {
+    id: 'windows-11-holidays-blue',
+    name: 'Windows 11 Holidays',
+    css: 'url("./wallpapers/windows-11-holidays-blue.webp")',
+  },
+  {
+    id: 'windows-365-colorful',
+    name: 'Windows 365 Colorful',
+    css: 'url("./wallpapers/windows-365-colorful.webp")',
+  },
+  // Existing 4K (3840x2160) WebP Wallpapers
   {
     id: 'aurora-peaks',
     name: 'Aurora Peaks (4K)',
