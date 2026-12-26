@@ -8,7 +8,7 @@ import {
   isRecord,
   isValidHexColor,
 } from '../utils/validation.js';
-import { validateExternalUrl } from '../utils/url.js';
+import { validateExternalUrl, validateSearchUrlTemplate } from '../utils/url.js';
 
 export const CURRENT_SETTINGS_SCHEMA_VERSION = 3;
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 8;
@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
     autoHide: false,
     showPinnedShortcuts: true,
     showMinimizedWindows: true,
+    locked: false,
   },
   desktop: {
     wallpaperId: 'default-wallpaper',
@@ -63,6 +64,9 @@ export const DEFAULT_SETTINGS = {
     customUrlTemplate: '',
     openInNewTab: true,
     suggestionsEnabled: true,
+    customEngines: [],
+    customEngineCategories: [],
+    engineOverrides: {},
   },
 };
 
@@ -235,6 +239,62 @@ export function migrateSettings(raw) {
       ? DEFAULT_SETTINGS.desktop.wallpaperId
       : asString(desktop.wallpaperId, DEFAULT_SETTINGS.desktop.wallpaperId);
 
+  const builtInEngineCatIds = ['web', 'ai', 'media', 'knowledge', 'custom'];
+  const customEngineCategories = [];
+  const seenEngineCatIds = new Set(builtInEngineCatIds);
+  if (Array.isArray(search.customEngineCategories)) {
+    for (const item of search.customEngineCategories) {
+      if (!isRecord(item)) continue;
+      const id = asString(item.id, '').trim().slice(0, 40);
+      const label = asString(item.label, '').trim().slice(0, 32);
+      if (!id || !label || seenEngineCatIds.has(id)) continue;
+      seenEngineCatIds.add(id);
+      customEngineCategories.push({ id, label });
+    }
+  }
+  const validEngineCategories = [...builtInEngineCatIds, ...customEngineCategories.map((c) => c.id)];
+  const customEngines = [];
+  if (Array.isArray(search.customEngines)) {
+    const seenIds = new Set();
+    for (const item of search.customEngines) {
+      if (!isRecord(item)) continue;
+      const id = asString(item.id, '').trim().slice(0, 60);
+      const name = asString(item.name, '').trim().slice(0, 40);
+      const checkedTpl = validateSearchUrlTemplate(asString(item.template, '').trim());
+      if (!id || !name || !checkedTpl.valid || !checkedTpl.normalized || seenIds.has(id)) continue;
+      seenIds.add(id);
+      customEngines.push({
+        id,
+        name,
+        category: asEnum(item.category, validEngineCategories, 'custom'),
+        template: checkedTpl.normalized,
+      });
+    }
+  }
+
+  const engineOverrides = {};
+  if (isRecord(search.engineOverrides)) {
+    for (const [engId, rawOverride] of Object.entries(search.engineOverrides)) {
+      if (!engId || !isRecord(rawOverride)) continue;
+      const ov = {};
+      const name = asString(rawOverride.name, '').trim().slice(0, 40);
+      if (name) ov.name = name;
+      if (rawOverride.category && validEngineCategories.includes(rawOverride.category)) {
+        ov.category = rawOverride.category;
+      }
+      if (typeof rawOverride.template === 'string' && rawOverride.template.trim()) {
+        const checkedTpl = validateSearchUrlTemplate(rawOverride.template.trim());
+        if (checkedTpl.valid && checkedTpl.normalized) {
+          ov.template = checkedTpl.normalized;
+        }
+      }
+      if (rawOverride.hidden === true) ov.hidden = true;
+      if (Object.keys(ov).length > 0) {
+        engineOverrides[engId] = ov;
+      }
+    }
+  }
+
   return {
     schemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
     onboardingCompleted: asBoolean(raw.onboardingCompleted, DEFAULT_SETTINGS.onboardingCompleted),
@@ -268,6 +328,7 @@ export function migrateSettings(raw) {
         dock.showMinimizedWindows,
         DEFAULT_SETTINGS.dock.showMinimizedWindows,
       ),
+      locked: asBoolean(dock.locked, DEFAULT_SETTINGS.dock.locked),
     },
     desktop: {
       wallpaperId,
@@ -299,6 +360,9 @@ export function migrateSettings(raw) {
         search.suggestionsEnabled,
         DEFAULT_SETTINGS.search.suggestionsEnabled,
       ),
+      customEngines,
+      customEngineCategories,
+      engineOverrides,
     },
   };
 }

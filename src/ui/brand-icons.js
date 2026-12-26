@@ -213,9 +213,14 @@ function convertImageToWebpBlob(img, size = 64) {
 }
 
 /**
- * Returns the real WebP brand icon element for a search provider ID.
+ * Returns the real WebP brand icon element for a search provider ID or provider object.
  */
-export function createSearchEngineIcon(providerId, size = 18) {
+export function createSearchEngineIcon(providerOrId, size = 18) {
+  const providerId =
+    providerOrId && typeof providerOrId === 'object' ? providerOrId.id : providerOrId;
+  const providerTemplate =
+    providerOrId && typeof providerOrId === 'object' ? providerOrId.template || '' : '';
+
   const providerSlugs = {
     google: 'google',
     bing: 'bing',
@@ -253,6 +258,37 @@ export function createSearchEngineIcon(providerId, size = 18) {
     wrap.appendChild(img);
     return wrap;
   }
+
+  // Custom engine: show its website's real tab favicon via MV3 _favicon/ API
+  if (providerTemplate) {
+    try {
+      const origin = new URL(providerTemplate.replace('{query}', 'test')).origin;
+      const favUrl = getExtensionFaviconUrl(origin, 64);
+      if (favUrl) {
+        const img = document.createElement('img');
+        img.src = favUrl;
+        img.alt = '';
+        img.width = size;
+        img.height = size;
+        img.style.borderRadius = '4px';
+        img.style.objectFit = 'contain';
+        img.draggable = false;
+        img.addEventListener(
+          'error',
+          () => {
+            img.remove();
+            wrap.appendChild(icon('globe', size, 2));
+          },
+          { once: true },
+        );
+        wrap.appendChild(img);
+        return wrap;
+      }
+    } catch {
+      // Fall back to globe icon below
+    }
+  }
+
   wrap.appendChild(icon('globe', size, 2));
   return wrap;
 }

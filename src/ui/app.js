@@ -142,6 +142,31 @@ function renderDockOnly() {
       shortcuts: state.workspace.shortcuts,
       openInNewTab: state.settings.search.openInNewTab,
       onWindowAction: dispatchWindow,
+      onReorderPinned: (orderedIds) => {
+        const byId = new Map(state.workspace.shortcuts.map((s) => [s.id, s]));
+        const reorderedPinned = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+        if (reorderedPinned.length === 0) return;
+        let pIdx = 0;
+        const nextShortcuts = state.workspace.shortcuts
+          .map((s) => (s.isPinnedToDock ? reorderedPinned[pIdx++] || s : s))
+          .map((s, idx) => ({ ...s, order: idx }));
+        updateWorkspace({ ...state.workspace, shortcuts: nextShortcuts });
+      },
+      onToggleDockLock: (nextLocked) => {
+        updateSettings({ dock: { ...state.settings.dock, locked: nextLocked } });
+        showToast(nextLocked ? 'Dock position locked.' : 'Dock position unlocked.');
+      },
+      onUnpinShortcut: (shortcutId) => {
+        const nextShortcuts = state.workspace.shortcuts.map((s) =>
+          s.id === shortcutId ? { ...s, isPinnedToDock: false, updatedAt: Date.now() } : s,
+        );
+        updateWorkspace({ ...state.workspace, shortcuts: nextShortcuts });
+        showToast('Removed from Dock.');
+      },
+      onOpenDockSettings: () => {
+        state.settingsCategory = 'dock';
+        dispatchWindow({ type: 'OPEN', id: 'settings' });
+      },
     }),
   );
 }

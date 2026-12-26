@@ -4,9 +4,10 @@ import { extractDomainLabel } from '../utils/url.js';
 import {
   buildSearchUrl,
   fetchSearchSuggestions,
+  getEffectiveSearchCategories,
+  getEffectiveSearchProviders,
   getSearchProvider,
   getShortcutSuggestions,
-  SEARCH_PROVIDERS,
 } from '../features/search.js';
 import { openValidatedUrl } from '../services/chrome-api.js';
 import { renderWidgetsGrid } from './widgets.js';
@@ -80,7 +81,8 @@ export function renderDesktop({
   main.appendChild(hero);
 
   // Search Bar with clickable Search Engine switcher dropdown
-  const provider = getSearchProvider(settings.search.providerId);
+  const effectiveProviders = getEffectiveSearchProviders(settings.search);
+  const provider = getSearchProvider(settings.search.providerId, settings.search);
   const searchWrap = el('div', { className: 'gd-search-wrap' });
   const searchInput = el('input', {
     type: 'search',
@@ -106,7 +108,7 @@ export function renderDesktop({
       'aria-expanded': 'false',
       title: `Switch search engine (${provider.name})`,
     },
-    createSearchEngineIcon(provider.id, 18),
+    createSearchEngineIcon(provider, 18),
     el('span', { className: 'gd-engine-trigger__chev' }, icon('chevronDown', 12, 2.2)),
   );
 
@@ -145,19 +147,20 @@ export function renderDesktop({
   const positionDropdown = () => {
     const tRect = engineTrigger.getBoundingClientRect();
     const bottomDockClearance = settings.dock.position === 'bottom' ? 96 : 16;
-    const width = Math.min(360, window.innerWidth - 20);
+    const width = Math.min(400, window.innerWidth - 20);
     dropdown.style.position = 'fixed';
     dropdown.style.zIndex = '650';
     dropdown.style.width = `${width}px`;
+    dropdown.style.maxHeight = 'none';
     dropdown.style.visibility = 'hidden';
     dropdown.style.display = 'flex';
     document.body.appendChild(dropdown);
 
-    const naturalH = dropdown.scrollHeight || 220;
-    const spaceBelow = Math.max(80, window.innerHeight - tRect.bottom - bottomDockClearance - 12);
-    const spaceAbove = Math.max(80, tRect.top - 16);
-    const openUp = spaceBelow < Math.min(naturalH, 240) && spaceAbove > spaceBelow;
-    const available = openUp ? spaceAbove : spaceBelow;
+    const naturalH = dropdown.scrollHeight || 280;
+    const spaceBelow = Math.max(110, window.innerHeight - tRect.bottom - bottomDockClearance - 12);
+    const spaceAbove = Math.max(110, tRect.top - 16);
+    const openUp = spaceBelow < Math.min(naturalH, 280) && spaceAbove > spaceBelow;
+    const available = Math.min(openUp ? spaceAbove : spaceBelow, 360);
     const finalH = Math.min(naturalH, available);
 
     const left = Math.max(10, Math.min(tRect.left - 4, window.innerWidth - width - 10));
@@ -167,7 +170,7 @@ export function renderDesktop({
 
     dropdown.style.left = `${left}px`;
     dropdown.style.top = `${top}px`;
-    dropdown.style.maxHeight = `${Math.max(110, available)}px`;
+    dropdown.style.maxHeight = `${Math.max(140, available)}px`;
     dropdown.style.visibility = 'visible';
   };
 
@@ -189,52 +192,69 @@ export function renderDesktop({
     settings.search.customUrlTemplate && settings.search.customUrlTemplate.trim(),
   );
 
-  const engineGrid = el('div', { className: 'gd-engine-grid' });
+  const scrollArea = el('div', { className: 'gd-engine-scroll' });
+  const effectiveCategories = getEffectiveSearchCategories(settings.search);
 
-  for (const p of SEARCH_PROVIDERS) {
-    if (p.id === 'custom' && !hasCustomEngine) continue;
-    const isActive = p.id === provider.id;
-    engineGrid.appendChild(
+  for (const cat of effectiveCategories) {
+    const catProviders = effectiveProviders.filter(
+      (p) => (p.category || 'web') === cat.id,
+    );
+    if (catProviders.length === 0) continue;
+
+    const groupEl = el('div', { className: 'gd-engine-group', role: 'group', 'aria-label': cat.label });
+    groupEl.appendChild(el('div', { className: 'gd-engine-group__label' }, cat.label));
+
+    const gridEl = el('div', { className: 'gd-engine-grid' });
+    for (const p of catProviders) {
+      const isActive = p.id === provider.id;
+      gridEl.appendChild(
+        el(
+          'button',
+          {
+            type: 'button',
+            role: 'option',
+            className: `gd-engine-option ${isActive ? 'gd-engine-option--active' : ''}`,
+            'aria-selected': String(isActive),
+            onClick: () => {
+              closeDropdown();
+              if (p.id !== provider.id && onSearchProviderChange) {
+                onSearchProviderChange(p.id);
+              }
+            },
+          },
+          createSearchEngineIcon(p, 16),
+          el('span', { className: 'gd-engine-option__name' }, p.name),
+          isActive ? el('span', { className: 'gd-engine-option__check' }, icon('check', 13, 2.5)) : null,
+        ),
+      );
+    }
+
+    groupEl.appendChild(gridEl);
+    scrollArea.appendChild(groupEl);
+  }
+
+  dropdown.appendChild(scrollArea);
+  dropdown.appendChild(
+    el(
+      'div',
+      { className: 'gd-engine-footer' },
       el(
         'button',
         {
           type: 'button',
-          role: 'option',
-          className: `gd-engine-option ${isActive ? 'gd-engine-option--active' : ''}`,
-          'aria-selected': String(isActive),
+          className: 'gd-engine-option gd-engine-option--add',
           onClick: () => {
             closeDropdown();
-            if (p.id !== provider.id && onSearchProviderChange) {
-              onSearchProviderChange(p.id);
+            if (onOpenSearchSettings) {
+              onOpenSearchSettings();
+            } else {
+              onOpenWindow('settings');
             }
           },
         },
-        createSearchEngineIcon(p.id, 16),
-        el('span', { className: 'gd-engine-option__name' }, p.name),
-        isActive ? el('span', { className: 'gd-engine-option__check' }, icon('check', 13, 2.5)) : null,
+        el('span', { className: 'gd-engine-icon gd-engine-icon--add' }, icon('plus', 14, 2.3)),
+        el('span', { className: 'gd-engine-option__name' }, 'Add Search Engine'),
       ),
-    );
-  }
-
-  dropdown.appendChild(engineGrid);
-  dropdown.appendChild(el('div', { className: 'gd-engine-divider', role: 'separator' }));
-  dropdown.appendChild(
-    el(
-      'button',
-      {
-        type: 'button',
-        className: 'gd-engine-option gd-engine-option--add',
-        onClick: () => {
-          closeDropdown();
-          if (onOpenSearchSettings) {
-            onOpenSearchSettings();
-          } else {
-            onOpenWindow('settings');
-          }
-        },
-      },
-      el('span', { className: 'gd-engine-icon' }, icon('plus', 15, 2.2)),
-      el('span', { className: 'gd-engine-option__name' }, 'Add Search Engine'),
     ),
   );
 
@@ -283,7 +303,7 @@ export function renderDesktop({
     const result = buildSearchUrl(
       rawQuery,
       settings.search.providerId,
-      settings.search.customUrlTemplate,
+      settings.search,
     );
     if (!result.ok || !result.url) {
       searchError.textContent = result.error || 'Enter a search query first.';

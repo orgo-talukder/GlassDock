@@ -1,8 +1,12 @@
 import { el, showToast } from '../utils/dom.js';
 import { validateSearchUrlTemplate } from '../utils/url.js';
+import { createId } from '../utils/validation.js';
 import { createSampleShortcuts, DEFAULT_ACCENT_COLORS } from '../services/migrations.js';
 import { getExtensionVersion, getPermissionSummary } from '../services/chrome-api.js';
-import { SEARCH_PROVIDERS } from '../features/search.js';
+import {
+  getEffectiveSearchCategories,
+  getEffectiveSearchProviders,
+} from '../features/search.js';
 import {
   BUILTIN_WALLPAPERS,
   CUSTOM_WALLPAPER_ID,
@@ -552,6 +556,13 @@ export function renderSettingsContent({
           ),
         ),
         settingRow(
+          'Lock Dock position',
+          'Prevent dragging and reordering pinned Dock icons.',
+          toggleControl('Lock Dock position', Boolean(settings.dock.locked), (v) =>
+            onUpdateSettings({ dock: { ...settings.dock, locked: v } }),
+          ),
+        ),
+        settingRow(
           'Show pinned shortcuts',
           'Display pinned website shortcuts in the Dock.',
           toggleControl('Show pinned shortcuts', settings.dock.showPinnedShortcuts, (v) =>
@@ -763,29 +774,317 @@ export function renderSettingsContent({
   }
 
   if (activeCategory === 'search') {
-    content.appendChild(header('Search', 'Choose the search provider used by the desktop search bar. Does not modify browser Omnibox settings.'));
-    const customInput = el('input', {
-      type: 'text',
-      className: 'gd-input',
-      style: { width: '100%' },
-      placeholder: 'https://example.com/search?q={query}',
-      value: settings.search.customUrlTemplate,
-      'aria-label': 'Custom search URL template',
-    });
-    const customErr = el('p', { className: 'gd-error-text', style: { display: 'none' } });
+    content.appendChild(
+      header(
+        'Search',
+        'Choose your default search engine, customize built-in engines, or add new ones with categories.',
+      ),
+    );
+
+    const openEngineDialog = (existing = null) => {
+      const isEdit = Boolean(existing);
+      const isCustom = !existing || Boolean(existing.isCustom);
+      let selectedCategory = existing ? existing.category || 'web' : 'web';
+      let isVisible = existing ? !existing.isHidden : true;
+      let dialogCategories = getEffectiveSearchCategories(settings.search).map((c) => ({ ...c }));
+      const pendingNewCategories = [];
+      let creatingCategory = false;
+
+      const backdrop = el('div', {
+        className: 'gd-dialog-backdrop',
+        role: 'presentation',
+        onMouseDown: (e) => {
+          if (e.target === backdrop) close();
+        },
+      });
+      const close = () => {
+        closeActiveSettingsDropdown();
+        window.removeEventListener('keydown', onKey);
+        backdrop.remove();
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') close();
+      };
+      window.addEventListener('keydown', onKey);
+
+      const nameInput = el('input', {
+        type: 'text',
+        className: 'gd-input',
+        style: { width: '100%' },
+        maxLength: 40,
+        placeholder: 'e.g. Kagi, WolframAlpha, Bangla Wiki',
+        value: existing ? existing.name : '',
+      });
+      const urlInput = el('input', {
+        type: 'text',
+        className: 'gd-input',
+        style: { width: '100%' },
+        maxLength: 500,
+        placeholder: 'https://example.com/search?q={query}',
+        value: existing ? existing.template : '',
+      });
+      const errText = el('p', { className: 'gd-error-text', style: { display: 'none' } });
+
+      const newCatInput = el('input', {
+        type: 'text',
+        className: 'gd-input',
+        style: { flex: '1', minWidth: '0' },
+        maxLength: 32,
+        placeholder: 'New category name (e.g. Movies, Study)',
+      });
+      const newCatRow = el(
+        'div',
+        { style: { display: 'none', gap: '8px', marginTop: '8px', alignItems: 'center' } },
+        newCatInput,
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'gd-btn gd-btn--primary gd-btn--sm',
+            onClick: () => {
+              const label = newCatInput.value.trim();
+              if (!label) return;
+              const slug = label
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .slice(0, 32);
+              const existingCat = dialogCategories.find(
+                (c) => c.id === slug || c.label.toLowerCase() === label.toLowerCase(),
+              );
+              if (existingCat) {
+                selectedCategory = existingCat.id;
+              } else {
+                const newCat = { id: slug || createId('ecat'), label };
+                dialogCategories.push(newCat);
+                pendingNewCategories.push(newCat);
+                selectedCategory = newCat.id;
+              }
+              newCatInput.value = '';
+              creatingCategory = false;
+              newCatRow.style.display = 'none';
+              renderCatDropdown();
+            },
+          },
+          'Create',
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'gd-btn gd-btn--secondary gd-btn--sm',
+            onClick: () => {
+              creatingCategory = false;
+              newCatInput.value = '';
+              newCatRow.style.display = 'none';
+            },
+          },
+          'Cancel',
+        ),
+      );
+      newCatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const addBtn = newCatRow.querySelector('.gd-btn--primary');
+          if (addBtn) addBtn.click();
+        }
+      });
+
+      const catDropdownWrap = el('div', {});
+      const renderCatDropdown = () => {
+        catDropdownWrap.innerHTML = '';
+        catDropdownWrap.appendChild(
+          glassDropdown({
+            label: 'Category',
+            minWidth: 220,
+            value: selectedCategory,
+            options: [
+              ...dialogCategories.map((c) => ({ value: c.id, label: c.label })),
+              { value: '__create_new__', label: '+ Create New Category', icon: () => icon('plus', 13, 2.2) },
+            ],
+            onChange: (v) => {
+              if (v === '__create_new__') {
+                creatingCategory = true;
+                newCatRow.style.display = 'flex';
+                newCatInput.focus();
+                return;
+              }
+              selectedCategory = v;
+              creatingCategory = false;
+              newCatRow.style.display = 'none';
+              renderCatDropdown();
+            },
+          }),
+        );
+      };
+      renderCatDropdown();
+
+      const visRow = !isCustom
+        ? settingRow(
+            'Show in dropdown',
+            'Hide this engine from the desktop search engine menu if you do not use it.',
+            toggleControl('Show in dropdown', isVisible, (v) => {
+              isVisible = v;
+              const btn = visRow.querySelector('[role="switch"]');
+              if (btn) btn.setAttribute('aria-checked', String(v));
+            }),
+          )
+        : null;
+
+      const handleSave = () => {
+        const cleanName = nameInput.value.trim();
+        if (!cleanName) {
+          errText.textContent = 'Please enter a search engine name.';
+          errText.style.display = 'block';
+          return;
+        }
+        const check = validateSearchUrlTemplate(urlInput.value);
+        if (!check.valid || !check.normalized) {
+          errText.textContent = check.error || 'URL must include {query} and use http/https.';
+          errText.style.display = 'block';
+          return;
+        }
+        errText.style.display = 'none';
+
+        // If user typed a new category name and clicked Save directly without clicking Create
+        if (creatingCategory && newCatInput.value.trim()) {
+          const label = newCatInput.value.trim();
+          const slug = label
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 32);
+          const newCat = { id: slug || createId('ecat'), label };
+          if (!dialogCategories.some((c) => c.id === newCat.id)) {
+            pendingNewCategories.push(newCat);
+            selectedCategory = newCat.id;
+          }
+        }
+
+        const prevCats = Array.isArray(settings.search.customEngineCategories)
+          ? [...settings.search.customEngineCategories]
+          : [];
+        const seenCatIds = new Set(prevCats.map((c) => c.id));
+        for (const nc of pendingNewCategories) {
+          if (!seenCatIds.has(nc.id)) {
+            seenCatIds.add(nc.id);
+            prevCats.push(nc);
+          }
+        }
+
+        const prevCustom = Array.isArray(settings.search.customEngines)
+          ? [...settings.search.customEngines]
+          : [];
+        const prevOverrides =
+          settings.search.engineOverrides && typeof settings.search.engineOverrides === 'object'
+            ? { ...settings.search.engineOverrides }
+            : {};
+
+        if (isCustom) {
+          if (isEdit && existing.id === 'custom') {
+            onUpdateSettings({
+              search: {
+                ...settings.search,
+                customUrlTemplate: check.normalized,
+                customEngineCategories: prevCats,
+                engineOverrides: {
+                  ...prevOverrides,
+                  custom: { name: cleanName, category: selectedCategory, template: check.normalized },
+                },
+              },
+            });
+          } else if (isEdit) {
+            const nextCustom = prevCustom.map((c) =>
+              c.id === existing.id
+                ? { ...c, name: cleanName, category: selectedCategory, template: check.normalized }
+                : c,
+            );
+            onUpdateSettings({
+              search: {
+                ...settings.search,
+                customEngines: nextCustom,
+                customEngineCategories: prevCats,
+              },
+            });
+          } else {
+            const newId = createId('eng');
+            prevCustom.push({
+              id: newId,
+              name: cleanName,
+              category: selectedCategory,
+              template: check.normalized,
+            });
+            onUpdateSettings({
+              search: {
+                ...settings.search,
+                customEngines: prevCustom,
+                customEngineCategories: prevCats,
+                providerId: newId,
+              },
+            });
+          }
+          showToast(isEdit ? 'Search engine updated.' : `${cleanName} added to search engines.`);
+        } else {
+          const ov = {};
+          if (cleanName !== existing.defaultName) ov.name = cleanName;
+          if (selectedCategory !== existing.defaultCategory) ov.category = selectedCategory;
+          if (check.normalized !== existing.defaultTemplate) ov.template = check.normalized;
+          if (!isVisible) ov.hidden = true;
+          if (Object.keys(ov).length > 0) {
+            prevOverrides[existing.id] = ov;
+          } else {
+            delete prevOverrides[existing.id];
+          }
+          onUpdateSettings({
+            search: {
+              ...settings.search,
+              customEngineCategories: prevCats,
+              engineOverrides: prevOverrides,
+            },
+          });
+          showToast(`${cleanName} updated.`);
+        }
+        close();
+      };
+
+      const dialog = el(
+        'div',
+        { className: 'gd-dialog gd-glass', role: 'dialog', 'aria-modal': 'true' },
+        el('h2', { className: 'gd-dialog__title' }, isEdit ? `Edit ${existing.name}` : 'Add Search Engine'),
+        el(
+          'p',
+          { className: 'gd-dialog__desc' },
+          'Use {query} where the search term belongs (for example: https://kagi.com/search?q={query}).',
+        ),
+        el('div', { className: 'gd-field' }, el('label', {}, 'Engine Name'), nameInput),
+        el('div', { className: 'gd-field' }, el('label', {}, 'Category'), catDropdownWrap, newCatRow),
+        el('div', { className: 'gd-field' }, el('label', {}, 'Search URL Template'), urlInput),
+        visRow,
+        errText,
+        el(
+          'div',
+          { className: 'gd-dialog__actions' },
+          el('button', { type: 'button', className: 'gd-btn gd-btn--secondary', onClick: close }, 'Cancel'),
+          el(
+            'button',
+            { type: 'button', className: 'gd-btn gd-btn--primary', onClick: handleSave },
+            isEdit ? 'Save Changes' : 'Add Engine',
+          ),
+        ),
+      );
+      backdrop.appendChild(dialog);
+      document.body.appendChild(backdrop);
+      nameInput.focus();
+    };
+
+    const allEngines = getEffectiveSearchProviders(settings.search, { includeHidden: true });
+    const visibleEngines = allEngines.filter((p) => !p.isHidden);
+    const activeProvider =
+      visibleEngines.find((p) => p.id === settings.search.providerId) ||
+      visibleEngines[0] ||
+      allEngines[0];
 
     const group = el('div', { className: 'gd-settings__group' });
-
-    const hasCustomEngine = Boolean(
-      settings.search.customUrlTemplate && settings.search.customUrlTemplate.trim(),
-    );
-    const availableProviders = SEARCH_PROVIDERS.filter(
-      (p) => p.id !== 'custom' || hasCustomEngine,
-    );
-    const activeProvider =
-      availableProviders.find((p) => p.id === settings.search.providerId) ||
-      availableProviders[0];
-
     group.appendChild(
       settingRow(
         'Search provider',
@@ -794,10 +1093,10 @@ export function renderSettingsContent({
           label: 'Search provider',
           minWidth: 196,
           value: activeProvider.id,
-          options: availableProviders.map((p) => ({
+          options: visibleEngines.map((p) => ({
             value: p.id,
             label: p.name,
-            icon: () => createSearchEngineIcon(p.id, 16),
+            icon: () => createSearchEngineIcon(p, 16),
           })),
           onChange: (v) =>
             onUpdateSettings({ search: { ...settings.search, providerId: v } }),
@@ -822,41 +1121,131 @@ export function renderSettingsContent({
         ),
       ),
     );
-    group.appendChild(
-      el(
-        'div',
-        { className: 'gd-settings__row gd-settings__row--stack' },
-        el('div', { className: 'gd-settings__label' }, el('strong', {}, 'Add custom search engine'), el('span', {}, 'Use {query} where the search term belongs (e.g. https://kagi.com/search?q={query}).')),
+    content.appendChild(group);
+
+    // Manage & customize built-in and custom search engines
+    const catLabelMap = new Map(
+      getEffectiveSearchCategories(settings.search).map((c) => [c.id, c.label]),
+    );
+    const managerGroup = el('div', { className: 'gd-settings__group' });
+    managerGroup.appendChild(
+      settingRow(
+        'Manage search engines',
+        'Add new engines or edit the name, category, URL, and visibility of any built-in engine.',
         el(
-          'div',
-          { style: { display: 'flex', gap: '8px' } },
-          customInput,
-          el(
-            'button',
-            {
-              type: 'button',
-              className: 'gd-btn gd-btn--primary gd-btn--sm',
-              onClick: () => {
-                const check = validateSearchUrlTemplate(customInput.value);
-                if (!check.valid) {
-                  customErr.textContent = check.error || 'Invalid URL template.';
-                  customErr.style.display = 'block';
-                  return;
-                }
-                customErr.style.display = 'none';
-                onUpdateSettings({
-                  search: { ...settings.search, customUrlTemplate: check.normalized, providerId: 'custom' },
-                });
-                showToast('Custom search template saved.');
-              },
-            },
-            'Save',
-          ),
+          'button',
+          {
+            type: 'button',
+            className: 'gd-btn gd-btn--primary gd-btn--sm',
+            onClick: () => openEngineDialog(null),
+          },
+          icon('plus', 14, 2.2),
+          'Add Engine',
         ),
-        customErr,
       ),
     );
-    content.appendChild(group);
+
+    const engineList = el('div', { className: 'gd-engine-table' });
+    for (const eng of allEngines) {
+      const catLabel = catLabelMap.get(eng.category) || 'Web Search';
+      engineList.appendChild(
+        el(
+          'div',
+          { className: `gd-engine-table__row ${eng.isHidden ? 'gd-engine-table__row--hidden' : ''}` },
+          el('div', { className: 'gd-engine-table__icon' }, createSearchEngineIcon(eng, 16)),
+          el(
+            'div',
+            { className: 'gd-engine-table__meta' },
+            el(
+              'div',
+              { className: 'gd-engine-table__title' },
+              el('strong', {}, eng.name),
+              el('span', { className: 'gd-engine-badge' }, catLabel),
+              eng.isCustom ? el('span', { className: 'gd-engine-badge gd-engine-badge--accent' }, 'Custom') : null,
+              eng.isCustomized && !eng.isCustom
+                ? el('span', { className: 'gd-engine-badge gd-engine-badge--accent' }, 'Edited')
+                : null,
+              eng.isHidden ? el('span', { className: 'gd-engine-badge gd-engine-badge--muted' }, 'Hidden') : null,
+            ),
+            el('span', { className: 'gd-engine-table__url' }, eng.template),
+          ),
+          el(
+            'div',
+            { className: 'gd-engine-table__actions' },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'gd-btn gd-btn--secondary gd-btn--sm',
+                onClick: () => openEngineDialog(eng),
+              },
+              'Edit',
+            ),
+            eng.isCustomized && !eng.isCustom
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'gd-btn gd-btn--secondary gd-btn--sm',
+                    onClick: () => {
+                      const nextOverrides = { ...(settings.search.engineOverrides || {}) };
+                      delete nextOverrides[eng.id];
+                      onUpdateSettings({ search: { ...settings.search, engineOverrides: nextOverrides } });
+                      showToast(`${eng.defaultName} reset to default.`);
+                    },
+                  },
+                  'Reset',
+                )
+              : null,
+            eng.isCustom
+              ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'gd-btn gd-btn--danger gd-btn--sm',
+                    onClick: () =>
+                      openConfirmDialog({
+                        title: `Delete ${eng.name}?`,
+                        description: 'This custom search engine will be removed from your dropdown.',
+                        confirmLabel: 'Delete',
+                        onConfirm: () => {
+                          if (eng.id === 'custom') {
+                            const nextOverrides = { ...(settings.search.engineOverrides || {}) };
+                            delete nextOverrides.custom;
+                            onUpdateSettings({
+                              search: {
+                                ...settings.search,
+                                customUrlTemplate: '',
+                                providerId: settings.search.providerId === 'custom' ? 'google' : settings.search.providerId,
+                                engineOverrides: nextOverrides,
+                              },
+                            });
+                          } else {
+                            const nextCustom = (settings.search.customEngines || []).filter(
+                              (c) => c.id !== eng.id,
+                            );
+                            onUpdateSettings({
+                              search: {
+                                ...settings.search,
+                                customEngines: nextCustom,
+                                providerId: settings.search.providerId === eng.id ? 'google' : settings.search.providerId,
+                              },
+                            });
+                          }
+                          showToast(`${eng.name} deleted.`);
+                        },
+                      }),
+                  },
+                  'Delete',
+                )
+              : null,
+          ),
+        ),
+      );
+    }
+
+    managerGroup.appendChild(engineList);
+    content.appendChild(managerGroup);
   }
 
   if (activeCategory === 'shortcuts') {
